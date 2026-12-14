@@ -11,7 +11,7 @@ follow-up work. Feature proposals belong in the [roadmap](../ROADMAP.md).
 | ID | Report | Severity | Status | Component | Updated |
 | --- | --- | --- | --- | --- | --- |
 | BUG-0001 | [Unsigned signals inflate exit costs](BUG-0001-unsigned-signal-costs.md) | high | resolved | Execution | 2026-12-15 |
-| BUG-0002 | [Strategy parameters overwrite calculated metrics](BUG-0002-parameter-metric-collision.md) | high | in-progress | Grid results | 2026-12-15 |
+| BUG-0002 | [Strategy parameters overwrite calculated metrics](BUG-0002-parameter-metric-collision.md) | high | resolved | Grid results | 2026-12-15 |
 
 The initial collection contains one resolved reference example and one existing
 finding reproduced on the recorded commit. It is not an exhaustive audit of

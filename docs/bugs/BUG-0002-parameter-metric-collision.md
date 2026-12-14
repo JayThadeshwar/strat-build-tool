@@ -3,12 +3,12 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0002 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
 | Component | `Backtester.run_backtest()` |
-| Tested revision | Failure on `f2db6d4d317e7d5b35245f31f05eea61227a7bff`; fix verified on that base plus the local changes described below |
+| Tested revision | Failure on `f2db6d4d317e7d5b35245f31f05eea61227a7bff`; fix verified as committed in `b16d3ab411c7411040b5f1e96664c4bbfc322714` |
 | Affected revisions | Reproduced on `f2db6d4d317e7d5b35245f31f05eea61227a7bff`; introduction not investigated |
 | Discovery source | Existing known-issues concern verified with an offline reproduction |
 | Related work | No dedicated GitHub issue or fix PR |
@@ -123,8 +123,7 @@ Names of optional metrics that were not requested remain usable as parameters.
 
 ## Resolution and verification
 
-- Fix reference: Implemented locally on `fix/bug-reports-and-metric-collisions`;
-  awaiting the fix commit before changing status to resolved.
+- Fix reference: [b16d3ab](https://github.com/JayThadeshwar/strat-build-tool/commit/b16d3ab411c7411040b5f1e96664c4bbfc322714).
 - Regression tests: [test_backtester.py](../../tests/test_backtester.py),
   `test_metric_parameter_collision_is_reported_as_failed_configuration`,
   `test_metric_collision_preserves_valid_ranked_results_and_exports`, and
@@ -137,10 +136,15 @@ Names of optional metrics that were not requested remain usable as parameters.
   strategy per exposure mode) on the same 400 synthetic prices matched pre-fix
   values, columns, and ranking. The comparison used an ephemeral local script,
   not a tracked regression test or a live Yahoo download.
+- Review: an independent agent found no actionable code issues, reran the 48
+  backtester tests and focused Ruff checks, and verified a flat-strategy case
+  with simultaneous collisions followed by a valid configuration. Documentation
+  reproduction commands, local links, and report/index consistency also passed.
 - Remaining limitations: collisions are rejected after analysis, so the strategy
   still executes. Consistent parameter keys across successful runs remain the
   documented convention. General heterogeneous-grid support is not added.
-- Availability: Local verification only until committed; no merge/release claim.
+- Availability: Verified in the fix commit on
+  `fix/bug-reports-and-metric-collisions`; no merge/release claim.
 
 ## History
 
@@ -148,3 +152,5 @@ Names of optional metrics that were not requested remain usable as parameters.
   after reproducing metric replacement and duplicate columns offline.
 - 2026-12-15: Implemented collision rejection and first-successful parameter
   columns; verified regressions and default-strategy parity before commit.
+- 2026-12-15: Resolved after committing the reviewed fix; recorded its immutable
+  reference and verification results.
