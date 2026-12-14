@@ -140,7 +140,8 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   regression tests, including fixes for the formerly expected failures.
   [WORKFLOW.md](WORKFLOW.md) additionally requires Black compatibility, strict
   Pylint scores above 9.5 in both runtime/full Python scopes, and a fresh read-only
-  Codex review. Black/Pylint are not declared in Poetry yet; the workflow gives
+  Codex review for substantive changes, with a documented small-change exception.
+  Black/Pylint are not declared in Poetry yet; the workflow gives
   a pinned isolated bootstrap. Adding them to the manifest/lockfile, CI, a unified
   check command, and strict type checking remain follow-ups.
 - Some optional arguments have annotations that omit `None`, and not all public

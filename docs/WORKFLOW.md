@@ -216,9 +216,16 @@ silently waive them or expand scope into unrelated repairs.
 
 ## Fresh second-pass review
 
-After implementation and checks, review the diff yourself, including staged,
-unstaged, and untracked files. Then run Codex in a separate fresh process with
-no resumed conversation. CLI 0.172.0 supports:
+Always review the diff yourself, including staged, unstaged, and untracked files.
+A separate Codex review is optional for small, low-risk documentation, comment,
+or formatting changes with no behavior, API, dependency, configuration, or test
+assertion changes. State this exception in the handoff instead of claiming a
+review passed. Relevant validation still applies. Assess risk, not just line
+count; substantive changes still require the independent review. An explicit
+user instruction can also waive the review for a particular task.
+
+When required, run Codex after implementation and checks in a separate fresh
+process with no resumed conversation. CLI 0.172.0 supports:
 
 ```sh
 codex exec --ephemeral --sandbox read-only review --uncommitted
@@ -278,7 +285,8 @@ Before committing, confirm:
 - [ ] No existing assertions were deleted, skipped, or weakened to make tests
       pass, and expected outcomes remain independently verified.
 - [ ] Poetry, Ruff, pytest, Black, and both strict Pylint gates passed.
-- [ ] The fresh read-only review covers the final diff; findings are addressed.
+- [ ] The fresh read-only review covers the final diff and findings are
+      addressed, or the applicable small-change/user-directed exception is stated.
 - [ ] Significant defects have reports/index entries and are named in the handoff.
 - [ ] The full diff and untracked files contain only intended work, with no
       generated results, environment artifacts, credentials, or unrelated edits.
@@ -286,13 +294,17 @@ Before committing, confirm:
 Once complete, ordinary commit and push are authorized by this workflow unless
 the task says otherwise. Stage only intended files, make a focused descriptive
 commit, and push the task branch with its upstream. Never force-push. If the
-branch or files change afterward, repeat the affected checks and fresh review
-before pushing further changes. Do not automatically merge, deploy, or publish
-GitHub issues.
+branch or files change afterward, repeat affected checks and the fresh review
+when required before pushing further changes. Do not automatically merge,
+deploy, or publish GitHub issues.
 
 Report what changed, checks actually run, both Pylint scores, review outcome,
 bug-report IDs, branch/commit, push status, and remaining limitations or blockers.
-Use the [PR template](../.github/pull_request_template.md) if creating a PR.
+Whenever changes are committed and pushed, include a completed, copy-paste-ready
+PR description in the final handoff using the
+[PR template](../.github/pull_request_template.md), even if no PR was created.
+Fill it with actual outcomes, check only verified items, and replace all template
+instructions and placeholders. Use the same template when creating a PR.
 
 ## Suggested follow-ups
 

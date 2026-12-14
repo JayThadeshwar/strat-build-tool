@@ -230,7 +230,9 @@ poetry run pytest
 [Test goals](tests/README.md) explain each area of coverage and the regression
 tests for corrected accounting defects. The complete pre-push workflow also
 requires Black compatibility, Pylint scores strictly above 9.5 for runtime and
-all Python including tests, and a fresh ephemeral Codex review. Black/Pylint
+all Python including tests, and a fresh ephemeral Codex review for substantive
+changes. The workflow defines a review exception for small, low-risk changes.
+Black/Pylint
 need the [isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are
 not installed by the Poetry command above. CI remains follow-up work.
 

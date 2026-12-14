@@ -14,7 +14,8 @@ that were not run.
 - Pylint runtime score / full Python score (both strictly >9.5), identical
   options/scopes, and zero error/fatal diagnostics:
 - Fresh ephemeral read-only Codex review: command, reviewed scope/revision,
-  findings addressed, and final review outcome:
+  findings addressed, and final review outcome; or state the applicable
+  small-change/user-directed exception:
 
 ## Workflow
 
@@ -28,8 +29,9 @@ Follow `docs/WORKFLOW.md`.
   reused and any new helper is justified rather than duplicating existing logic.
 - [ ] No existing assertions were deleted, skipped, or weakened to make tests
   pass; independent expected results and boundary coverage are preserved.
-- [ ] Required checks and final-diff review passed before commit/push; no gate
-  was weakened and no unrelated/generated files were included.
+- [ ] Required checks and self-review passed before commit/push; independent
+  review passed or its applicable exception is stated. No unrelated/generated
+  files were included and no other gate was weakened.
 
 ## Bug tracking
 

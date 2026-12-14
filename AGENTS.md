@@ -19,12 +19,19 @@ Follow [WORKFLOW.md](docs/WORKFLOW.md) for every implementation task:
 4. Complete the workflow checks: Poetry/Ruff/pytest, Black compatibility, and
    Pylint scores strictly above 9.5 for both runtime and all Python files, with
    identical options and no error/fatal diagnostics. Do not weaken the gate.
-5. Run a fresh ephemeral `codex exec` read-only review of the final changes.
-   Address findings, repeat affected checks and review, then commit and push
-   only when the checklist passes and the task permits it. Never force-push.
+5. Run a fresh ephemeral `codex exec` read-only review for substantive changes.
+   Small, low-risk documentation changes may use the workflow's review exception;
+   self-review and relevant checks still apply. Address findings, then commit and
+   push only when the applicable checklist passes. Never force-push.
+6. After committing and pushing, include a completed, copy-paste-ready PR
+   description in the final handoff using the
+   [PR template](.github/pull_request_template.md), even if no PR was created.
+   Report actual outcomes, check only verified items, and replace all template
+   instructions and placeholders.
 
-Read-only reviews do not create branches or launch another review. Tool or auth
-failures block the gate; finish reviewable local work and report the blocker.
+Read-only reviews do not create branches or launch another review. When a review
+is required, tool or auth failures block that gate; finish reviewable local work
+and report the blocker.
 The workflow gives exact scopes, bootstrap requirements, and review commands.
 
 ## Read first
