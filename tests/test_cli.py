@@ -1,9 +1,12 @@
 """Verify exposure selection without market downloads or CSV output."""
 
+import runpy
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import pytest
 
 import main
@@ -40,7 +43,7 @@ def test_help_describes_both_modes_without_starting_backtests(
 ) -> None:
     """Help is available offline and explains the exposure choices."""
 
-    def unexpected_backtest(**kwargs: Any) -> None:
+    def unexpected_backtest(**_kwargs: Any) -> None:
         pytest.fail("Help must exit before constructing a backtester")
 
     monkeypatch.setattr(main, "Backtester", unexpected_backtest)
@@ -83,9 +86,9 @@ def test_main_forwards_mode_and_displays_its_meaning(
 
     def fake_grid(
         backtester: object,
-        strategy_class: object,
+        _strategy_class: object,
         strategy_name: str,
-        param_grid: list[dict[str, int]],
+        _param_grid: list[dict[str, int]],
     ) -> None:
         grid_calls.append((backtester, strategy_name))
 
@@ -99,12 +102,13 @@ def test_main_forwards_mode_and_displays_its_meaning(
     assert f"Exposure mode: {label}" in capsys.readouterr().out
 
 
-@pytest.fixture
-def fake_runner_factory() -> Any:
+@pytest.fixture(name="fake_runner_factory")
+def make_fake_runner_factory() -> Any:
     """Build offline runners with explicit full, partial, and failed grids."""
-    import pandas as pd
 
     class FakeRunner:
+        """Simulate grid outcomes and record exports for CLI assertions."""
+
         def __init__(
             self,
             outcomes: tuple[str, str],
@@ -123,7 +127,8 @@ def fake_runner_factory() -> Any:
             self.grids_run = 0
             self.analyzer = type("Analyzer", (), {"optional_metrics": []})()
 
-        def run_backtest(self, strategy: object, grid: list[dict]) -> Any:
+        def run_backtest(self, _strategy: object, grid: list[dict]) -> Any:
+            """Return the next prescribed grid outcome and failure details."""
             self.grids_run += 1
             outcome = next(self.outcomes)
             if outcome == "raise":
@@ -159,11 +164,13 @@ def fake_runner_factory() -> Any:
             return results
 
         def save_backtest_results(self, results: Any, name: str) -> None:
+            """Record an export or simulate a filesystem failure."""
             if self.export_error:
                 raise OSError("disk full")
             self.exports.append((name, results.copy()))
 
         def save_data_snapshot(self) -> Any:
+            """Record snapshot timing and return the configured result."""
             self.snapshot_calls.append(self.grids_run)
             if self.snapshot_error:
                 raise OSError("snapshot directory is read-only")
@@ -244,8 +251,6 @@ def test_script_entrypoint_exits_with_main_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The real __main__ path exposes its status to shell callers offline."""
-    import runpy
-
     runner = fake_runner_factory(outcomes)
     monkeypatch.setattr("backtester.Backtester", lambda **kwargs: runner)
     monkeypatch.setattr("sys.argv", ["main.py"])
@@ -326,12 +331,9 @@ def test_real_cli_download_failure_exits_one_and_fetches_only_once(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A failed provider request fails both grids without retrying 16 times."""
-    import runpy
-    import sys
-
     calls = []
 
-    def fail_download(*args: object, **kwargs: object) -> None:
+    def fail_download(*_args: object, **kwargs: object) -> None:
         calls.append(kwargs)
         raise ConnectionError("offline provider failure")
 

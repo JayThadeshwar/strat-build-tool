@@ -1,3 +1,5 @@
+"""Run parameter grids with shared price snapshots and explicit run outcomes."""
+
 import hashlib
 import json
 import os
@@ -71,7 +73,7 @@ class Backtester:
         return key
 
     def _get_price_snapshot(self) -> pd.DataFrame:
-        """Acquire and validate prices once, retaining failures until refresh."""
+        """Acquire prices once and retain acquisition failures until refresh."""
         ticker, start, end = self._select_data_key()
         if self._data_error is not None:
             raise ValueError(self._data_error)
@@ -156,7 +158,9 @@ class Backtester:
         except ValueError as error:
             request_error = str(error)
         run_record = {
-            "strategy": f"{strategy_class.__module__}.{strategy_class.__qualname__}",
+            "strategy": (
+                f"{strategy_class.__module__}.{strategy_class.__qualname__}"
+            ),
             "param_grid": deepcopy(param_grid),
             "execution_settings": asdict(self.config),
             "analysis_settings": {

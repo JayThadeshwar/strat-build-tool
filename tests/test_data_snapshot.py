@@ -15,14 +15,14 @@ from strategies.ema_strategy import EMAStrategy
 from strategies.ma_strategy import SimpleMAStrategy
 
 
-@pytest.fixture
-def runner() -> Backtester:
+@pytest.fixture(name="runner")
+def make_runner() -> Backtester:
     """Create a runner with enough capital for both exposure conventions."""
     return Backtester(" example ", "2024-01-01", "2025-01-01")
 
 
-@pytest.fixture
-def provider(monkeypatch: pytest.MonkeyPatch) -> tuple:
+@pytest.fixture(name="provider")
+def make_provider(monkeypatch: pytest.MonkeyPatch) -> tuple:
     """Return provider data and recorded requests without network access."""
     source = pd.DataFrame(
         {"Close": [100.0 + index for index in range(200)]},
@@ -57,7 +57,7 @@ def test_snapshot_is_shared_across_parameters_and_strategy_grids(
 def test_each_strategy_gets_independent_prices_and_config(
     runner: Backtester, provider: tuple
 ) -> None:
-    """Protect the cache, provider frame, and later runs from strategy mutation."""
+    """Protect cached prices, provider data, and later runs from mutations."""
     observed: List[float] = []
 
     class MutatingStrategy(TradingStrategy):
@@ -103,7 +103,9 @@ def test_changed_request_discards_the_old_snapshot(
     saved = runner.save_data_snapshot(str(tmp_path))
 
     assert len(provider[1]) == 2
-    metadata = json.loads(Path(saved["metadata_path"]).read_text())
+    metadata = json.loads(
+        Path(saved["metadata_path"]).read_text(encoding="utf-8")
+    )
     assert len(metadata["runs"]) == 1
     assert metadata["runs"][0]["strategy"].endswith("EMAStrategy")
 
@@ -127,7 +129,7 @@ def test_acquisition_failure_is_cached_until_refresh(
     """Avoid repeated provider retries while reporting every affected trial."""
     calls = []
 
-    def fail(*args: object, **kwargs: object) -> pd.DataFrame:
+    def fail(*_args: object, **_kwargs: object) -> pd.DataFrame:
         calls.append(1)
         raise RuntimeError("provider unavailable")
 
@@ -168,7 +170,9 @@ def test_snapshot_export_hashes_exact_bytes_and_captures_run_settings(
     runner.config.stake = 1000.0
     saved = runner.save_data_snapshot(str(tmp_path))
     csv_path = Path(saved["data_path"])
-    metadata = json.loads(Path(saved["metadata_path"]).read_text())
+    metadata = json.loads(
+        Path(saved["metadata_path"]).read_text(encoding="utf-8")
+    )
     digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
 
     assert digest == saved["sha256"] == metadata["sha256"]
@@ -201,8 +205,9 @@ def test_snapshot_export_hashes_exact_bytes_and_captures_run_settings(
     assert len(provider[1]) == 1
 
 
+@pytest.mark.usefixtures("provider")
 def test_snapshot_filename_cannot_escape_output_directory(
-    runner: Backtester, provider: tuple, tmp_path: Path
+    runner: Backtester, tmp_path: Path
 ) -> None:
     """Replace path separators in provider identifiers before exporting."""
     runner.ticker = "../../EXAMPLE"

@@ -47,7 +47,7 @@ def test_default_proportional_mode_compounds_allocated_returns() -> None:
 
 @pytest.mark.parametrize("mode", ["proportional", "fixed_cash"])
 def test_unit_paths_roundtrip_without_mutating_sources(mode: str) -> None:
-    """Preserve unit exposures for trade detection and alternative allocations."""
+    """Preserve unit exposures for trade detection and alternate allocations."""
     returns = pd.Series([0.0, 0.2, -0.1])
     positions = pd.Series([0.0, 1.0, 1.0])
     original_returns = returns.copy()
@@ -80,7 +80,7 @@ def test_zero_stake_keeps_cash_and_zero_exposure(mode: str) -> None:
 
 
 def test_fixed_cash_rejects_notional_exceeding_remaining_equity() -> None:
-    """Reject implicit borrowing after losses instead of silently capping size."""
+    """Reject implicit borrowing after losses without silently capping size."""
     with pytest.raises(ValueError, match="notional exceeds"):
         allocate_portfolio(
             pd.Series([0.0, -0.2, 0.0]),
@@ -161,7 +161,7 @@ def test_invalid_exposure_mode_is_rejected() -> None:
 def test_invalid_unit_source_is_rejected(
     column: str, source: pd.Series
 ) -> None:
-    """Require nonempty finite real-valued unit paths, including nullable data."""
+    """Require nonempty finite real unit paths, including nullable data."""
     returns = source if column == "returns" else pd.Series([0.0])
     positions = source if column == "positions" else pd.Series([0.0])
 

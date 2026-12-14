@@ -8,8 +8,8 @@ import pytest
 from performance import PerformanceAnalyzer
 
 
-@pytest.fixture
-def mixed_portfolio() -> pd.DataFrame:
+@pytest.fixture(name="mixed_portfolio")
+def make_mixed_portfolio() -> pd.DataFrame:
     """Provide five observations with gains, losses, and position changes."""
     return pd.DataFrame(
         {
@@ -261,7 +261,7 @@ def test_nonfinite_portfolio_values_raise_value_error(
 def test_analyzer_uses_actual_returns_without_applying_stake_again(
     mixed_portfolio: pd.DataFrame,
 ) -> None:
-    """Avoid double-scaling returns already calculated by the execution engine."""
+    """Avoid double-scaling returns already calculated during execution."""
     analyzer = PerformanceAnalyzer(
         initial_cash=100,
         stake=50,
@@ -390,7 +390,9 @@ def test_analyzer_rejects_equity_inconsistent_with_returns(
 
 
 def test_analyzer_accepts_exact_bankruptcy_without_nonfinite_metrics() -> None:
-    """Permit zero equity after a minus-one return while retaining finite output."""
+    """Permit zero equity after a minus-one return while retaining finite
+    output.
+    """
     analyzer = PerformanceAnalyzer(initial_cash=100, stake=100, commission=0)
     portfolio = pd.DataFrame(
         {
@@ -562,7 +564,7 @@ def test_compare_stakes_recovers_external_fixed_cash_source(
 
 
 def test_fixed_cash_source_can_target_proportional_scenarios() -> None:
-    """Use the source mode for reconstruction and the override for allocation."""
+    """Use source mode for reconstruction and the override for allocation."""
     analyzer = PerformanceAnalyzer(initial_cash=100, stake=100, commission=0)
     portfolio = pd.DataFrame(
         {
