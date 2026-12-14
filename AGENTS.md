@@ -85,6 +85,11 @@ claiming a supported version matrix. Do not raise the minimum incidentally.
 ## Change rules
 
 - Keep changes focused on the requested task. Preserve unrelated user edits.
+- Before adding a helper, search existing functions, utilities, and call sites
+  with `rg`. Reuse or extend the appropriate central implementation instead of
+  copying logic or creating equivalent helpers. Keep shared behavior in its
+  owning domain module, such as `metric_math.py` or `exposure.py`; explain why
+  a new helper is necessary when an existing one appears similar.
 - Preserve existing callers, result columns, numerical behavior, and units unless
   changing that contract is part of the task. Explain intentional differences
   with a concrete before/after example and regression coverage.
@@ -124,9 +129,11 @@ as specified in [WORKFLOW.md](docs/WORKFLOW.md). Do not migrate tooling.
 
 For behavior changes, use deterministic offline tests with meaningful boundary
 cases. Reproduce a bug with a regression test before fixing it. Mock data-provider
-calls; keep network integration checks explicit. Do not weaken checks, delete
-failing tests, or blanket-ignore warnings to make a change pass. Explain narrowly
-scoped suppressions.
+calls; keep network integration checks explicit. Never delete, skip, or weaken
+existing assertions to make tests pass. Do not bypass them with skip/xfail
+markers, test deselection, broader tolerances, or weaker expected results.
+Fix the implementation and retain independent expected values. Do not
+blanket-ignore warnings; explain narrowly scoped suppressions.
 
 Review silent contract changes and swallowed errors or dropped results. Give a
 concrete input, expected outcome, observed outcome, and useful regression test.
@@ -157,6 +164,11 @@ Read [WORKFLOW.md](docs/WORKFLOW.md) and the current task/plan. Review correctne
 regressions, public/data/accounting contracts, and evidence for the style and
 quality gates. Inspect the actual full task diff, including relevant untracked
 files. Give concrete, actionable findings with expected and observed behavior.
+Search the repository for equivalent utilities before accepting new helpers;
+flag duplicated logic that should reuse a central function. Inspect test diffs
+for deleted, skipped, or weakened assertions and reject changes made merely to
+make tests pass. Reusing production code to calculate its own expected test
+result is not a substitute for independent verification.
 The independent reviewer is read-only: do not edit files, create branches,
 launch another review, commit, or push. Hand significant findings back for the
 implementing agent to persist using the bug-report workflow above.

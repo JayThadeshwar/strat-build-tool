@@ -24,6 +24,10 @@ Follow `docs/WORKFLOW.md`.
   `<type>-<kebab-case-description>` branch; any limitations are stated.
 - [ ] A suitable plan was reused or created for a large task, or no plan was
   needed for this small task.
+- [ ] Existing utilities and call sites were searched; central functions are
+  reused and any new helper is justified rather than duplicating existing logic.
+- [ ] No existing assertions were deleted, skipped, or weakened to make tests
+  pass; independent expected results and boundary coverage are preserved.
 - [ ] Required checks and final-diff review passed before commit/push; no gate
   was weakened and no unrelated/generated files were included.
 

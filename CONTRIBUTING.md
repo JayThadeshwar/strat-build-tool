@@ -64,6 +64,12 @@ still covers API design, type annotations, docstrings, and numerical correctness
 
 ## Compatibility and correctness
 
+Search existing utilities and call sites before adding helpers. Reuse or extend
+the appropriate central implementation, keeping shared logic in its owning
+module. Explain why a new helper is needed when a similar function already
+exists. Reviewers must check the repository for equivalent implementations,
+not just read the new function in isolation.
+
 Changing existing input/output behavior is a contract change even if method names
 stay the same. Preserve callers unless the task includes a contract change;
 document intentional migration steps and provide regression tests. In particular,
@@ -109,9 +115,12 @@ configuration and marker validation catch misspelled settings; strict xfails
 make an unexpectedly passing known-defect test fail until its marker is removed.
 Only the expected assertion failure is tolerated, not arbitrary exceptions.
 
-Do not weaken checks, remove failing tests, or blanket-ignore warnings. Document
-any narrowly scoped suppression. Black checks compatibility at line length 80
-and target `py39`; Ruff remains the formatter. Pylint must score strictly above
+Never delete, skip, or weaken existing assertions to make tests pass. Do not
+hide failures with skip/xfail markers, test deselection, wider tolerances, or
+weaker expectations. Reuse test setup where useful, but keep expected results
+independent of the production code under test. Do not blanket-ignore warnings;
+document any narrowly scoped suppression. Black checks compatibility at line
+length 80 and target `py39`; Ruff remains the formatter. Pylint must score above
 9.5 on both runtime Python and all Python including tests, using identical
 options, with no error/fatal diagnostics. Neither scope nor suppressions may be
 changed just to pass. Black/Pylint require the

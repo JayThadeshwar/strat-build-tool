@@ -89,6 +89,12 @@ not require Yahoo availability or assume future downloads are immutable.
 
 ## Adding a test
 
+Never delete, skip, or weaken existing assertions to make tests pass. Do not
+use skip/xfail markers, deselect tests, relax tolerances, drop boundary cases,
+or replace precise expectations to hide a failure. Fix the implementation.
+Reuse existing fixtures and setup helpers where appropriate, but do not use a
+production utility to compute the expected result for that same utility.
+
 1. Name the observable behavior and state why it matters in the docstring.
 2. Arrange the smallest deterministic inputs that exercise it. Use explicit dates
    and literal prices; avoid random or live market data.
