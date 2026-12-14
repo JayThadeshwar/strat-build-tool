@@ -1,6 +1,8 @@
-import pandas as pd
 from typing import Optional
-from base_strategy import TradingStrategy, TradingConfig
+
+import pandas as pd
+
+from base_strategy import TradingConfig, TradingStrategy
 
 
 class EMAStrategy(TradingStrategy):
@@ -20,10 +22,14 @@ class EMAStrategy(TradingStrategy):
         """Generate signals based on EMA crossover."""
         signals = pd.Series(0, index=self.price_data.index)
         short_ema = (
-            self.price_data["close"].ewm(span=self.short_span, adjust=False).mean()
+            self.price_data["close"]
+            .ewm(span=self.short_span, adjust=False)
+            .mean()
         )
         long_ema = (
-            self.price_data["close"].ewm(span=self.long_span, adjust=False).mean()
+            self.price_data["close"]
+            .ewm(span=self.long_span, adjust=False)
+            .mean()
         )
 
         signals[short_ema > long_ema] = 1  # Buy

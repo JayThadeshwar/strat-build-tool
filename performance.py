@@ -1,141 +1,227 @@
-import pandas as pd
+"""Analyze allocated portfolio returns and reconstruct stake scenarios."""
+
+import math
+from typing import Dict, List, Optional
+
 import numpy as np
-from typing import Dict, List
+import pandas as pd
+
 from base_strategy import TradingConfig
+from exposure import allocate_portfolio
+from metric_math import calculate_required_metrics, validate_portfolio
 
 
 class PerformanceAnalyzer:
-    """Analyze trading strategy performance with required and optional metrics."""
+    """Analyze actual equity and returns without applying allocation twice."""
 
     def __init__(
         self,
         initial_cash: float,
         stake: float,
         commission: float,
-        optional_metrics: List[str] = None,
+        optional_metrics: Optional[List[str]] = None,
+        *,
+        risk_free_rate: float = 0.02,
+        exposure_mode: str = "proportional",
     ):
         self.config = TradingConfig(
-            initial_capital=initial_cash, transaction_cost_bps=commission * 10000
+            initial_capital=initial_cash,
+            transaction_cost_bps=commission * 10000,
+            risk_free_rate=risk_free_rate,
+            stake=stake,
+            exposure_mode=exposure_mode,
         )
+        self.config.validate()
         self.stake = stake
-        self.optional_metrics = optional_metrics or []
-        # Available optional metrics
+        self.optional_metrics = list(optional_metrics or [])
         self.optional_metric_functions = {
             "sortino_ratio": self._calculate_sortino_ratio,
             "win_ratio": self._calculate_win_ratio,
             "avg_trade_return": self._calculate_avg_trade_return,
             "calmar_ratio": self._calculate_calmar_ratio,
         }
-        # Validate optional metrics
         for metric in self.optional_metrics:
             if metric not in self.optional_metric_functions:
                 raise ValueError(f"Unsupported optional metric: {metric}")
 
-    def _calculate_required_metrics(
-        self, portfolio: pd.DataFrame, scaled_returns: pd.Series
-    ) -> Dict[str, float]:
-        """Calculate mandatory performance metrics."""
-        returns = portfolio["strategy_returns"]
-        portfolio_value = portfolio["portfolio_value"]
-
-        # Total return
-        total_return = portfolio_value.iloc[-1] / self.config.initial_capital - 1
-
-        # Annual return (scaled by stake)
-        annual_return = scaled_returns.mean() * 252
-
-        # Volatility
-        volatility = scaled_returns.std() * np.sqrt(252)
-
-        # Sharpe ratio
-        sharpe = (
-            (annual_return - self.config.risk_free_rate) / volatility
-            if volatility != 0
-            else 0
-        )
-
-        # Max drawdown
-        rolling_max = portfolio_value.cummax()
-        drawdown = (portfolio_value - rolling_max) / rolling_max
-        max_drawdown = drawdown.min()
-
-        return {
-            "total_return": total_return,
-            "annual_return": annual_return,
-            "sharpe_ratio": sharpe,
-            "max_drawdown": max_drawdown,
-            "volatility": volatility,
-        }
-
     def _calculate_sortino_ratio(
-        self, portfolio: pd.DataFrame, scaled_returns: pd.Series
+        self, portfolio: pd.DataFrame, returns: pd.Series
     ) -> float:
-        """Calculate Sortino ratio (downside risk-adjusted return)."""
-        downside_returns = scaled_returns[scaled_returns < 0]
+        """Use negative-return sample deviation, or zero if not estimable."""
+        downside_returns = returns[returns < 0]
         downside_volatility = (
-            downside_returns.std() * np.sqrt(252) if not downside_returns.empty else 0
+            float(downside_returns.std() * np.sqrt(252))
+            if len(downside_returns) > 1
+            else 0.0
         )
-        annual_return = scaled_returns.mean() * 252
+        annual_return = float(returns.mean() * 252)
         return (
             (annual_return - self.config.risk_free_rate) / downside_volatility
             if downside_volatility != 0
-            else 0
+            else 0.0
         )
 
     def _calculate_win_ratio(
-        self, portfolio: pd.DataFrame, scaled_returns: pd.Series
+        self, portfolio: pd.DataFrame, returns: pd.Series
     ) -> float:
-        """Calculate percentage of positive return days."""
-        positive_days = scaled_returns[scaled_returns > 0].count()
-        total_days = scaled_returns.count()
-        return positive_days / total_days if total_days != 0 else 0
+        """Return the fraction of observations with a positive return."""
+        return float((returns > 0).sum() / len(returns))
 
     def _calculate_avg_trade_return(
-        self, portfolio: pd.DataFrame, scaled_returns: pd.Series
+        self, portfolio: pd.DataFrame, returns: pd.Series
     ) -> float:
-        """Calculate average return per trade (position change)."""
-        trades = portfolio["position"].diff().abs().gt(0)
-        trade_returns = scaled_returns[trades]
-        return trade_returns.mean() if not trade_returns.empty else 0
+        """Average returns on position-change rows, not completed trades."""
+        source_mode = self._source_exposure_mode(portfolio)
+        if "unit_position" in portfolio:
+            positions = portfolio["unit_position"].to_numpy(dtype=float)
+        elif source_mode == "fixed_cash":
+            prior_equity = portfolio["portfolio_value"].shift(1)
+            prior_equity.iloc[0] = self.config.initial_capital
+            positions = (
+                portfolio["position"].astype(float) * prior_equity
+            ).to_numpy(dtype=float)
+        else:
+            positions = portfolio["position"].to_numpy(dtype=float)
+        if positions.ndim != 1 or not np.isfinite(positions).all():
+            raise ValueError("Position metadata must contain finite numbers")
+        changes = np.zeros(len(positions), dtype=bool)
+        changes[1:] = ~np.isclose(
+            positions[1:], positions[:-1], rtol=1e-9, atol=1e-12
+        )
+        trade_returns = returns[changes]
+        return float(trade_returns.mean()) if not trade_returns.empty else 0.0
 
     def _calculate_calmar_ratio(
-        self, portfolio: pd.DataFrame, scaled_returns: pd.Series
+        self, portfolio: pd.DataFrame, returns: pd.Series
     ) -> float:
-        """Calculate Calmar ratio (annual return / abs(max drawdown))."""
-        annual_return = scaled_returns.mean() * 252
-        rolling_max = portfolio["portfolio_value"].cummax()
-        drawdown = (portfolio["portfolio_value"] - rolling_max) / rolling_max
-        max_drawdown = drawdown.min()
-        return annual_return / abs(max_drawdown) if max_drawdown != 0 else 0
+        """Divide arithmetic annual return by initial-capital-aware drawdown."""
+        metrics = calculate_required_metrics(
+            portfolio, self.config.initial_capital, self.config.risk_free_rate
+        )
+        drawdown = abs(metrics["max_drawdown"])
+        return metrics["annual_return"] / drawdown if drawdown != 0 else 0.0
 
     def analyze(self, portfolio: pd.DataFrame) -> Dict[str, float]:
-        """Calculate required and selected optional metrics."""
-        if portfolio.empty:
-            raise ValueError("Empty portfolio data")
+        """Calculate finite metrics from already allocated returns and equity.
 
-        returns = portfolio["strategy_returns"]
-        # Scale returns by stake
-        scaled_returns = returns * (self.stake / self.config.initial_capital)
-
-        # Always calculate required metrics
-        metrics = self._calculate_required_metrics(portfolio, scaled_returns)
-
-        # Calculate optional metrics if specified
-        for metric in self.optional_metrics:
-            metrics[metric] = self.optional_metric_functions[metric](
-                portfolio, scaled_returns
-            )
-
+        Raises:
+            ValueError: Portfolio data is invalid, internally inconsistent,
+                or would produce nonfinite metrics.
+        """
+        self.config.validate()
+        metrics = calculate_required_metrics(
+            portfolio, self.config.initial_capital, self.config.risk_free_rate
+        )
+        returns = portfolio["strategy_returns"].astype(float)
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            for metric in self.optional_metrics:
+                metrics[metric] = self.optional_metric_functions[metric](
+                    portfolio, returns
+                )
+        if not all(math.isfinite(value) for value in metrics.values()):
+            raise ValueError("Performance metrics must remain finite")
         return metrics
 
+    def _source_exposure_mode(self, portfolio: pd.DataFrame) -> str:
+        """Validate uniform source metadata or use the configured mode."""
+        if "exposure_mode" not in portfolio:
+            return self.config.exposure_mode
+        modes = portfolio["exposure_mode"]
+        if (
+            not isinstance(modes, pd.Series)
+            or modes.isna().any()
+            or not modes.isin(["proportional", "fixed_cash"]).all()
+            or modes.nunique() != 1
+        ):
+            raise ValueError(
+                "exposure_mode metadata must be uniform and supported"
+            )
+        return str(modes.iloc[0])
+
     def compare_stakes(
-        self, portfolio: pd.DataFrame, stakes: List[float]
+        self,
+        portfolio: pd.DataFrame,
+        stakes: List[float],
+        *,
+        source_stake: Optional[float] = None,
+        exposure_mode: Optional[str] = None,
     ) -> pd.DataFrame:
-        """Compare performance across different stake sizes."""
+        """Rebuild independent scenarios without mutating inputs or state.
+
+        Engine portfolios supply unit_strategy_returns and unit_position.
+        For external portfolios without both columns, returns and positions
+        are assumed to represent full-capital exposure unless source_stake
+        explicitly declares their allocation. The analyzer's stake never
+        determines that baseline. Target stakes may range from zero to capital;
+        an explicit source_stake must be positive and no larger than capital.
+        Source exposure_mode metadata takes precedence over analyzer config.
+        The target defaults to that source mode; exposure_mode overrides only
+        the target allocation, never how source returns are reconstructed.
+        """
+        self.config.validate()
+        capital = self.config.initial_capital
+        validate_portfolio(portfolio, capital)
+        source_mode = self._source_exposure_mode(portfolio)
+        target_mode = source_mode if exposure_mode is None else exposure_mode
+        if target_mode not in ("proportional", "fixed_cash"):
+            raise ValueError("Unsupported exposure_mode")
+        if source_stake is not None and (
+            not math.isfinite(source_stake) or not 0 < source_stake <= capital
+        ):
+            raise ValueError("source_stake must be finite and in (0, capital]")
+        for stake in stakes:
+            if not math.isfinite(stake) or not 0 <= stake <= capital:
+                raise ValueError(
+                    "Target stake must be finite and in [0, capital]"
+                )
+
+        unit_columns = ("unit_strategy_returns", "unit_position")
+        available = [column in portfolio for column in unit_columns]
+        if any(available) and not all(available):
+            raise ValueError(
+                "Both unit_strategy_returns and unit_position are required"
+            )
+        if all(available):
+            try:
+                unit_returns = portfolio[unit_columns[0]].to_numpy(dtype=float)
+                unit_position = portfolio[unit_columns[1]].to_numpy(dtype=float)
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    "Unit metadata must contain finite numbers"
+                ) from error
+        else:
+            source_amount = capital if source_stake is None else source_stake
+            if source_mode == "fixed_cash":
+                prior_equity = portfolio["portfolio_value"].shift(1)
+                prior_equity.iloc[0] = capital
+                scale = prior_equity.to_numpy(dtype=float) / source_amount
+            else:
+                scale = capital / source_amount
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                unit_returns = (
+                    portfolio["strategy_returns"].to_numpy(dtype=float) * scale
+                )
+                unit_position = (
+                    portfolio["position"].to_numpy(dtype=float) * scale
+                )
+        if (
+            unit_returns.ndim != 1
+            or unit_position.ndim != 1
+            or not np.isfinite(unit_returns).all()
+            or not np.isfinite(unit_position).all()
+        ):
+            raise ValueError("Unit metadata must contain finite numbers")
+
         results = []
         for stake in stakes:
-            self.stake = stake
-            metrics = self.analyze(portfolio)
+            scenario = allocate_portfolio(
+                pd.Series(unit_returns, index=portfolio.index),
+                pd.Series(unit_position, index=portfolio.index),
+                capital,
+                stake,
+                target_mode,
+            )
+            metrics = self.analyze(scenario)
             metrics["stake"] = stake
             results.append(metrics)
         return pd.DataFrame(results)

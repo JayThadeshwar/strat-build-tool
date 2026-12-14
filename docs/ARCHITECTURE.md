@@ -1,0 +1,282 @@
+# Architecture and current contracts
+
+This document describes the checked-in implementation. Planned event-driven
+execution, risk controls, visualization, and walk-forward optimization are in
+the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
+[known issues](KNOWN_ISSUES.md).
+
+## Modules and data flow
+
+| Module | Responsibility |
+| --- | --- |
+| `main.py` | Example AAPL parameter grids, console summaries, CSV export, and SMA/EMA comparison. |
+| `backtester.py` | Sequential parameter evaluation and ranking by Sharpe ratio. |
+| `base_strategy.py` | Configuration, data loading and validation, vectorized execution, basic metrics, and CSV export. |
+| `strategies/ma_strategy.py` | SMA-based target exposure. |
+| `strategies/ema_strategy.py` | EMA-based target exposure. |
+| `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
+| `metric_math.py` | Shared required-metric calculations and portfolio validation. |
+| `exposure.py` | Shared proportional and fixed cash portfolio construction. |
+
+```mermaid
+flowchart LR
+    M[main.py: parameter grid] --> B[Backtester.run_backtest]
+    B --> S[New strategy per parameter set]
+    B --> D[Lazy Yahoo Finance snapshot cache]
+    D --> CACHED[Independent copy of cached prices]
+    S --> CACHED
+    CACHED --> G[generate_signals]
+    G --> E[execute_trades: portfolio DataFrame]
+    E --> A[PerformanceAnalyzer.analyze]
+    A --> R[Metrics plus parameters, sorted by Sharpe]
+    R --> O[Console and CSV]
+    C[Custom DataFrame] --> L[Direct strategy.load_data]
+    L --> G
+```
+
+The public grid runner takes a ticker and dates; it does not currently accept
+a custom DataFrame. Custom data works through a strategy instance directly.
+Each grid iteration creates a strategy with a deep copy of configuration and
+parameters. The first configuration that reaches loading obtains one normalized
+price snapshot; all later configurations and strategy grids on that backtester
+receive independent deep copies through `load_data(price_data=..., ticker=...)`.
+This protects the shared baseline from strategy mutations.
+
+The lazy cache key is `(ticker.strip().upper(), str(start), str(end))`.
+`refresh_data()` clears cached success, acquisition errors, metadata, and run
+history without fetching. Changing the request key invalidates these too.
+Acquisition errors are cached until refresh or key change, avoiding repeated
+provider requests for every failing configuration. Empty grids do not fetch.
+Separate backtester instances have separate caches; this is not a disk cache.
+
+## Configuration and input
+
+`TradingConfig` defaults to `initial_capital=100000.0`,
+`transaction_cost_bps=0.1`, annual `risk_free_rate=0.02`, `stake=None`, and
+`exposure_mode="proportional"`. A missing stake means initial capital. Capital
+must be finite and positive; stake must be finite and between zero and capital;
+costs must be finite and nonnegative; the annual risk-free rate must be finite.
+Valid modes are `proportional` and `fixed_cash`.
+One basis point is `0.0001` as a return fraction.
+
+`Backtester(ticker, start, end, initial_cash=100000.0, stake=50000.0,
+commission=0.001, optional_metrics=None, *, exposure_mode="proportional")`
+forwards stake and mode into execution and analysis configuration. It converts
+commission to basis points with `commission * 10000`. Its default commission
+means 10 basis points, unlike the direct config's 0.1 basis points.
+
+The modes share delayed signals and proportional fees but allocate differently:
+
+| Mode | Exposure and accounting |
+| --- | --- |
+| `proportional` (default) | Use the constant fraction `stake / initial_capital` of evolving equity. Actual returns and position equal their unit values times that fraction. Equity compounds those returns. |
+| `fixed_cash` | Use cash notional `stake * unit_position` each row. Cash PnL is `stake * unit_strategy_returns`; actual return is PnL divided by prior equity, and position is cash notional divided by prior equity. Add PnL to prior equity. |
+
+With zero costs, capital 100, stake 50, and market moves +20% then -10%,
+proportional equity is `100 * 1.1 * 0.95 = 104.5`; fixed cash equity is
+`100 + 50 * 0.2 - 50 * 0.1 = 105`. Both modes apply costs once in execution.
+Unused cash earns no interest. Fixed cash mode rejects a desired absolute
+notional greater than prior equity; it neither borrows nor silently caps size.
+There is no margin model. Fees cover changes in the unit signal, not additional
+trades to rebalance exposure after price drift. This is a return simulation,
+not a cash/share/order ledger.
+
+`TradingStrategy.load_data(price_data=None, ticker=None, start=None, end=None)`
+uses a provided DataFrame in preference to the ticker arguments:
+
+- Supply `date` and numeric `close` columns. Use datetime values for `date`:
+  the direct-data path does not convert strings to datetimes, and validation
+  uses datetime operations. Dates become the sorted index.
+- At least 200 rows are required regardless of strategy lookback. Zero or
+  negative closes raise `ValueError`.
+- More than 5% missing closes raises `ValueError`; smaller amounts are
+  forward-filled with a warning. Leading missing values can remain missing.
+- Gaps exceeding five days and absolute daily price changes exceeding 50%
+  produce warnings rather than rejection.
+- Otherwise, provide ticker, start, and end. The loader strips and uppercases
+  the ticker, calls `yfinance.download(..., auto_adjust=True)`, flattens
+  MultiIndex columns, and extracts the adjusted `Close` series. Daily closes
+  reflect the provider's split/dividend adjustments; no separate dividend cash
+  flow is added. Empty downloads and fetch/validation failures raise `ValueError`.
+  There is no raw/adjusted runtime selector. Custom DataFrame price basis remains
+  the caller's responsibility.
+
+Duplicate dates and strategy parameter ranges are not comprehensively validated.
+Execution rejects nonfinite or nonpositive prices, including unresolved leading
+missing values, and requires finite, aligned signals within [-1, 1].
+
+## Strategy extension and execution
+
+Subclass `TradingStrategy`, call `super().__init__(config)`, and implement
+`generate_signals()`. For grid evaluation, the constructor must accept
+`config=` and the keys supplied by each parameter dictionary. Return a numeric
+`pd.Series` indexed exactly like `self.price_data`, using only information
+available at each row. A custom `load_data` override used by the grid runner
+must accept `price_data=` and `ticker=`. Older ticker-only overrides are
+incompatible with the cached-data handoff and must be updated.
+
+Signals are target exposure: `1` is long, `-1` is short, and `0` is flat.
+Zero does not preserve a prior position. Fractional signals are also allowed.
+The executor multiplies these values by market returns; it has no order book,
+cash ledger, share quantities, slippage, or stop-loss processing.
+
+Both example strategies compare their short and long averages at every row.
+They output zero on equality. SMA uses full-window rolling means, so its
+warm-up rows remain flat; EMA uses `ewm(span=..., adjust=False)` without the
+same full-window warm-up. These are sustained exposure signals, not isolated
+crossover events.
+
+`execute_trades()` requires loaded data and replaces `self.portfolio` with:
+
+| Column | Calculation |
+| --- | --- |
+| `signal` | Validated strategy output in [-1, 1], aligned exactly to the price index. |
+| `market_returns` | Close-to-close percentage changes, with initial return zero. |
+| `unit_position` | Previous row's signal, with initial position zero. |
+| `unit_strategy_returns` | Unit position times market return minus proportional unit transaction costs. |
+| `position` | Actual exposure fraction: unit position times allocation in proportional mode; cash notional divided by prior equity in fixed cash mode. |
+| `strategy_returns` | Actual equity return calculated using the chosen mode. |
+| `portfolio_value` | Compounded actual returns, equivalent to cumulative cash PnL plus initial capital in fixed cash mode. |
+| `exposure_mode` | The mode string, persisted on every row for later analysis/comparison. |
+
+Exposure from row `t-1` applies to the close-to-close return at row `t`.
+This is a one-row delay, not a model of execution at the next opening price.
+Unit costs are the absolute change in unit position times
+`transaction_cost_bps / 10000`. Starting exposure is zero, so the first long
+or short entry incurs its fee. A reversal from 1 to -1 incurs twice the unit
+fee. There is no automatic liquidation or additional fee at the final row.
+
+The first portfolio row has zero position and return, and initial capital as
+its value. Exact bankruptcy (zero equity) is allowed, while actual returns below
+-1 and negative or nonfinite equity are rejected. Unit columns retain the
+strategy's unallocated path, including at zero allocation, for stake comparison.
+After fixed cash equity reaches zero, only flat rows with zero PnL are accepted.
+
+## Metric definitions
+
+`PerformanceAnalyzer(initial_cash, stake, commission, optional_metrics=None,
+*, risk_free_rate=0.02, exposure_mode="proportional")` validates configuration and optional metric names.
+`analyze(portfolio)` consumes actual `strategy_returns` and `portfolio_value`.
+It does not scale returns by stake or charge commission again. It rejects empty
+or invalid portfolios. Required columns are `strategy_returns`,
+`portfolio_value`, and `position`, all finite. Returns below -1 and equity
+inconsistent with compounded returns and initial capital are rejected. Equity
+consistency uses relative tolerance 1e-9 and absolute tolerance 1e-8.
+
+Let `r` be actual `strategy_returns`, `V` be `portfolio_value`, and `rf` be the
+annual risk-free rate. Annualization is fixed at 252 periods. The initial zero
+return participates in the mean and standard deviation. Standard deviation is
+the sample statistic; fewer than two observations gives zero volatility.
+
+| Metric | Calculation |
+| --- | --- |
+| `total_return` | Last `V / initial_cash - 1`. |
+| `annual_return` | `mean(r) * 252`; arithmetic annualization, not CAGR. |
+| `volatility` | Sample `std(r) * sqrt(252)`. |
+| `sharpe_ratio` | `(annual_return - rf) / volatility`, or zero for zero volatility. |
+| `max_drawdown` | Minimum `V / running_peak - 1`, with initial capital included in the peak. |
+| `sortino_ratio` (optional) | Excess annual return divided by annualized sample standard deviation of negative `r`; zero with fewer than two negative observations or zero denominator. |
+| `win_ratio` (optional) | Positive-return rows divided by all return rows, including the initial zero. |
+| `avg_trade_return` (optional) | Mean actual return on modeled exposure-change rows; zero when there are no changes. |
+| `calmar_ratio` (optional) | Annual return divided by absolute maximum drawdown; zero when drawdown is zero. |
+
+The optional trade metric measures returns on modeled exposure-change rows, not
+completed-trade profit. It uses unit-position transitions when available. For
+external fixed cash portfolios it reconstructs cash notional from position times
+prior equity, so changes in the equity fraction alone do not count as trades.
+Numerically close exposures are treated as unchanged. Short histories and zero allocation yield finite metrics
+under the zero-denominator convention. Other sampling frequencies do not
+receive automatic annualization adjustment.
+
+`TradingStrategy.calculate_metrics()` and the analyzer share required-metric
+calculations through `metric_math.py`. The strategy preserves its existing
+`cumulative_return` key as the equivalent of analyzer `total_return`, and stores
+its results in `self.metrics`. The grid runner does not populate that dictionary.
+Use matching risk-free rates when comparing the two entry points.
+
+`PerformanceAnalyzer.compare_stakes(portfolio, stakes, *, source_stake=None,
+exposure_mode=None)` reconstructs each scenario without mutating the analyzer
+or input. It infers source mode from the portfolio's `exposure_mode` column,
+falling back to analyzer configuration when that column is absent. By default,
+comparisons retain source mode; `exposure_mode=` selects another target mode.
+Equity and all metrics are recomputed using the selected mode.
+
+Engine portfolios retain finite `unit_strategy_returns` and `unit_position`
+together, including at zero allocation. These columns take precedence over an
+external source-stake declaration and allow comparison across both modes.
+
+For external portfolios without unit columns, the source stake defaults to
+initial capital. Set a positive `source_stake` no greater than initial capital
+when their returns already represent partial allocation. Proportional sources
+are divided by their source allocation; fixed cash sources recover unit PnL
+and exposure from actual returns/positions times prior equity, divided by source
+stake. A zero source stake cannot recover a unit path without unit columns.
+All external data must still be finite and internally consistent.
+
+Historical pre-fix engine portfolios used full-capital execution regardless of
+analyzer stake; do not label them as partial-allocation sources. Old saved
+portfolios with missing initial values must be regenerated or explicitly
+normalized before analysis. New validation rejects missing/nonfinite or
+inconsistent accounting instead of silently skipping values. Corrected entry
+costs cannot be recovered merely by replacing missing equity with capital;
+re-running execution is preferred.
+
+## Results, errors, and persistence
+
+`Backtester.run_backtest(strategy_class, param_grid)` returns a DataFrame sorted
+by descending Sharpe ratio. It prints and skips exceptions for individual
+parameter sets; an empty grid or no successful runs yields an empty DataFrame.
+Every result, including an empty one, has DataFrame attributes `attempted`,
+`succeeded`, `failed`, and `failures`. Each failure records a copied `params`
+dictionary, `error_type`, and `error` text. `last_failures` is reset on each grid
+and exposes its failure list. Results include `data_sha256` when a snapshot is
+available. Parameter columns derive from the first grid dictionary, so use
+consistent keys across the grid. DataFrame attributes are not CSV columns.
+
+The returned columns are parameters, `total_return`, `annual_return`,
+`sharpe_ratio`, `max_drawdown`, and selected optional metrics. Although the
+analyzer calculates volatility, the runner omits it from this table. It also
+does not return individual portfolios.
+
+- `save_backtest_results(results, strategy_name, output_dir="backtest_results")`
+  writes `{ticker}_{strategy_name}_backtest.csv` without an index.
+- `TradingStrategy.save_results(output_dir="results")` writes `portfolio.csv`
+  with the date index and `metrics.csv` from `self.metrics`. Call
+  `calculate_metrics()` first when using this path.
+- Both writers create the target directory, skip empty input, and overwrite
+  matching filenames. They do not isolate artifacts by run ID.
+- `main.py` runs the example grids, saves summaries, and compares the first
+  (highest-Sharpe) row of each result. `--exposure-mode proportional` (default)
+  or `--exposure-mode fixed_cash` chooses execution mode and prints its readable
+  name. `--help` exits without downloads. Other settings remain hardcoded.
+- CLI status 0 requires all requested configurations and exports to succeed;
+  partial/all-failed grids and export/report failures return 1, while argument
+  errors return 2. Partial successful rows are exported and clearly labeled.
+
+### Price snapshot artifacts
+
+`save_data_snapshot(output_dir="backtest_results")` exports the cached snapshot
+without acquiring data. It returns `None` if no current snapshot is available;
+otherwise its dictionary contains `data_path`, `metadata_path`, and `sha256`.
+The CLI calls it once after both grids, even when some configurations failed.
+A snapshot export failure makes the CLI unsuccessful.
+
+Files are `{safe_ticker}_prices.csv` and `{safe_ticker}_data_metadata.json`.
+The sanitized ticker permits letters, digits, underscores, dots, and hyphens;
+other characters become underscores and surrounding dots are stripped. Existing
+files for that ticker are overwritten. CSV contains normalized `date,close`
+rows with UTF-8, LF newlines, and 17-significant-digit float formatting. The
+SHA-256 covers those exact saved bytes, not an unadjusted provider response.
+
+JSON records ticker, requested and actual dates, row count, UTC retrieval time,
+provider/version, `provider_options.auto_adjust=true`, the CSV filename and hash,
+and runs since the current snapshot was acquired. Runs include strategy name,
+parameter grid, execution configuration, analyzer capital/risk-free rate/optional
+metrics, and outcome attributes. These artifacts preserve the supplied input
+and recorded settings; they do not guarantee future provider downloads or
+cross-version calculations will match. Preserve both files with important
+results. Snapshot exports are not an atomic multi-file transaction.
+
+These contracts describe the current research implementation. Use the
+[roadmap](ROADMAP.md) for proposed extensions and the
+[contribution guide](../CONTRIBUTING.md) when changing behavior.
