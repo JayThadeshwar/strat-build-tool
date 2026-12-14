@@ -8,7 +8,9 @@ Keep current behavior understandable and reproducible while extending it. The
 Agents must follow [AGENTS.md](AGENTS.md) and the
 [development workflow](docs/WORKFLOW.md): a fresh session and branch for each
 independent task, planning only for large tasks, test-driven behavior changes,
-and a fresh read-only second-pass review before commit/push. The workflow is
+and a fresh read-only second-pass review for substantive changes before
+commit/push. Small, low-risk documentation changes may use the documented review
+exception; self-review and relevant checks still apply. The workflow is
 the source of truth for gate commands, scopes, bootstrap, and completion rules.
 
 ## Setup and current checks
@@ -131,7 +133,8 @@ and CI are follow-up proposals; no mypy, Makefile, or CI behavior is implied her
 ## Review and handoff
 
 - Complete the [workflow checklist](docs/WORKFLOW.md#commit-push-and-hand-off),
-  including the fresh ephemeral `codex exec` read-only review of the final diff.
+  including the fresh ephemeral `codex exec` read-only review when required, or
+  record the applicable small-change/user-directed exception.
   Address findings and repeat checks/review after changes. An exit code of zero
   alone is not evidence of a clean review. Required gate failures block
   commit/push; report the blocker rather than silently waiving it.
