@@ -1,6 +1,8 @@
-import pandas as pd
 from typing import Optional
-from base_strategy import TradingStrategy, TradingConfig
+
+import pandas as pd
+
+from base_strategy import TradingConfig, TradingStrategy
 
 
 class SimpleMAStrategy(TradingStrategy):

@@ -1,0 +1,106 @@
+# Working in this repository
+
+This project is evolving into a reusable Python backtesting library. Users bring
+their own data and strategies; the framework provides simulation and analysis.
+Production trading is a future direction, not a current capability.
+
+## Read first
+
+- [README](README.md): setup, examples, and current capabilities.
+- [Architecture](docs/ARCHITECTURE.md): implementation and data contracts.
+- [Contributing](CONTRIBUTING.md): development and review standards.
+- [Known issues](docs/KNOWN_ISSUES.md): limitations and engineering follow-ups.
+- [Roadmap](docs/ROADMAP.md): project vision and linked GitHub proposals.
+
+Read the nearest implementation and any affected tests before changing behavior.
+Source code establishes current behavior; roadmap examples describe proposals.
+Recheck linked issues when implementing them rather than treating this snapshot
+as a complete feature specification.
+
+## Repository map and commands
+
+The current checkout uses top-level modules, not a `src/` package:
+
+- `base_strategy.py`: configuration, data loading, execution, strategy metrics.
+- `strategies/`: SMA and EMA strategy implementations.
+- `backtester.py`: sequential grids, shared price cache, failure reports, and
+  results/snapshot exports.
+- `performance.py`: portfolio analysis, stake comparisons, and optional metrics.
+- `metric_math.py`: shared validation and required metric calculations.
+- `exposure.py`: shared proportional/fixed-cash accounting for execution and
+  stake comparisons.
+- `main.py`: network-dependent example and console reporting.
+
+Run commands from the repository root:
+
+```sh
+poetry install --no-root --with dev
+poetry check --lock
+poetry run ruff check .
+poetry run ruff format --check .
+poetry run pytest
+git diff --check
+```
+
+Installation may require network access. Use the README's synthetic-data example
+for offline validation. `poetry run python main.py` downloads market data and
+writes results plus snapshot CSV/JSON; it is an integration example, not a
+default test command. Exit 0 requires every requested run and export to succeed;
+partial failure exits 1 and invalid arguments exit 2.
+
+Poetry manages dependencies; Ruff and pytest are configured in `pyproject.toml`.
+Read [test goals](tests/README.md) before extending the deterministic suite.
+If a documented defect requires a strict expected-failure test, report it
+separately from passes and remove its marker alongside the verified fix. Python `>=3.9` is
+the declared requirement; dependency compatibility needs verification before
+claiming a supported version matrix. Do not raise the minimum incidentally.
+
+## Change rules
+
+- Keep changes focused on the requested task. Preserve unrelated user edits.
+- Preserve existing callers, result columns, numerical behavior, and units unless
+  changing that contract is part of the task. Explain intentional differences
+  with a concrete before/after example and regression coverage.
+- Signals currently mean long (`1`), short (`-1`), or flat (`0`). Execution shifts
+  them by one row. Do not interpret `-1` as merely closing a long position.
+- Apply stake allocation once during execution. Both metric paths use
+  `metric_math.py` and consume actual portfolio returns without rescaling.
+  Default to `exposure_mode="proportional"`; `fixed_cash` is an explicit
+  alternative. Preserve initial cash, entry costs, and mode metadata. Fixed-cash
+  runs reject insufficient equity instead of silently borrowing or reducing
+  the configured notional.
+  Known limitations must not become undocumented behavior changes.
+- Preserve the shared snapshot boundary: acquire once per backtester request,
+  copy data/configuration for each strategy, and use explicit refresh for retry.
+  Custom grid loaders must accept `price_data=` and `ticker=`. Keep failure
+  attributes and CLI exit codes truthful when changing orchestration.
+- Yahoo inputs explicitly use `auto_adjust=True` and adjusted `Close`; document
+  price-basis changes and their numerical consequences. Preserve exact snapshot
+  bytes, hashes, and settings metadata when changing reproducibility outputs.
+- Keep transformations separate from network and file operations. Avoid adding
+  global side effects or shared mutable runtime state to library APIs.
+- Use Poetry for dependency changes and update its lockfile together with the
+  manifest. Do not migrate tooling or package layout during unrelated work.
+- Keep generated results, local data, credentials, and environment artifacts out
+  of commits. Inspect untracked files as well as the diff.
+- Update the relevant context documents when changing an API, architecture,
+  command, limitation, or implemented roadmap capability. Avoid duplicating
+  specifications across documents.
+
+## Python and review conventions
+
+Use Google-style naming and public API docstrings, precise parameter and return
+annotations, four-space indentation, and an 80-column formatting target. Follow
+the detailed conventions in [CONTRIBUTING.md](CONTRIBUTING.md). Ruff is the
+chosen formatter; do not introduce Black or Pylint from the reference starter.
+
+For behavior changes, use deterministic offline tests with meaningful boundary
+cases. Reproduce a bug with a regression test before fixing it. Mock data-provider
+calls; keep network integration checks explicit. Do not weaken checks, delete
+failing tests, or blanket-ignore warnings to make a change pass. Explain narrowly
+scoped suppressions.
+
+Review silent contract changes and swallowed errors or dropped results. Give a
+concrete input, expected outcome, observed outcome, and useful regression test.
+Summarize what changed, checks actually run, and remaining limitations. State
+which checks could not run and why.

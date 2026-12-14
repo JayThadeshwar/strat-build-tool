@@ -1,0 +1,75 @@
+# Project vision and roadmap
+
+The intended product is a reusable Python library where developers bring their
+own market data and strategies. The library supplies simulation, performance
+analysis, and eventually richer execution and risk controls. A production
+trading platform is a longer-term possibility, not a current capability.
+
+This direction comes from [issue #7: Goal and Vision of the Package](https://github.com/JayThadeshwar/strat-build-tool/issues/7)
+and the repository owner's documentation decisions. The current implementation
+is a vectorized SMA/EMA backtesting framework; see
+[architecture](ARCHITECTURE.md) for its actual interfaces.
+
+## Issue snapshot
+
+Reviewed 2026-12-15 through GitHub's public API, including open and closed items.
+All five issues below were open and had no comments. Items #1 and #2 were merged
+pull requests, not issues. GitHub remains the source of truth for current status;
+this table records context rather than promising delivery dates or priority.
+
+| Issue | Intended capability | Current boundary |
+| --- | --- | --- |
+| [#3: Visualizer](https://github.com/JayThadeshwar/strat-build-tool/issues/3) | Plotly equity curves, benchmark comparisons, signal markers, drawdown/returns views, and exports. | Plotly is declared, but no visualizer or visualization-ready backtester result API exists. Static export requirements still need validation. |
+| [#4: Parallel processing](https://github.com/JayThadeshwar/strat-build-tool/issues/4) | Configurable workers/backends, progress feedback, reproducibility, and sequential parity. | Parameter grids currently run sequentially and reuse one price snapshot per backtester request. |
+| [#5: Walk-forward optimization](https://github.com/JayThadeshwar/strat-build-tool/issues/5) | Train/test windows, out-of-sample evaluation, period metrics, parameter stability, and plots. | Optimization currently ranks configurations on the same full dataset used for evaluation. |
+| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | Only `generate_signals()` followed by `execute_trades()` exists. Legacy SMA/EMA behavior must remain usable. |
+| [#7: Goals and vision](https://github.com/JayThadeshwar/strat-build-tool/issues/7) | Pluggable data and strategies, simulation, metrics, position sizing, risk controls, and market/limit/stop orders. | Custom DataFrames work at the strategy layer; richer orders and risk controls remain proposed. |
+
+## Design constraints for future work
+
+- **Preserve existing callers.** The issue examples describe proposals, not
+  available APIs. In particular, `Backtester.run()` referenced in #6 does not
+  exist; the current method is `run_backtest()`. Adding a required abstract
+  `on_bar()` would conflict with the stated legacy compatibility goal unless
+  existing strategy instantiation remains supported.
+- **Keep data and state explicit.** Define the shared data boundary and isolate
+  per-run configuration/state before implementing parallel jobs. Validate worker
+  defaults on single-core systems and test sequential/parallel result parity.
+- **Test chronology, not performance expectations.** Walk-forward tests should
+  prove training/test separation, warm-up handling, and correct aggregation.
+  Out-of-sample results are not required to be worse than in-sample results.
+  The proposed `Backtester(data, walk_forward=...)` interface is not implemented.
+- **Specify execution semantics before coding.** Event-driven work must define
+  decision/fill timing, long and short stop behavior, gaps, costs, and whether
+  an exit can be followed by a same-bar re-entry. Current close-only data cannot
+  establish an intrabar path. These are future feature-design decisions.
+- **Retain underlying results for visualization.** Chart integration needs
+  access to portfolio series without breaking the current summary-table return.
+  Verify export dependencies rather than assuming Plotly alone supplies all
+  image formats.
+
+## Engineering foundation
+
+Offline regression tests now cover signal timing, transaction costs, accounting,
+data validation, and metrics. Allocation is applied consistently during execution,
+initial state and entry costs are explicit, required metrics share one
+implementation, and stake comparisons preserve caller state. These corrections
+are the current vectorized baseline for future execution work. Packaging and
+other limitations remain in [known issues](KNOWN_ISSUES.md).
+
+Poetry is retained. Ruff and pytest are configured, with an initial offline
+regression suite covering execution, metrics, data loading, and orchestration.
+[Test goals](../tests/README.md) describe passing contracts and regression
+coverage for corrected defects. CI, distribution checks, strict type checks, and a unified local
+check command remain follow-ups.
+
+Production work would require its own design and validation effort around
+execution, persistence, failure recovery, monitoring, and operational controls.
+This document does not turn that aspiration into an implemented guarantee.
+
+## Maintaining the roadmap
+
+Update this snapshot when an issue materially changes or a feature lands. Link
+implemented behavior from the README and architecture documentation, record
+compatibility changes, and retain unresolved design questions with their issue.
+Avoid copying complete issue specifications into repository documentation.

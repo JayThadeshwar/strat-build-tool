@@ -1,11 +1,15 @@
+import logging
 import os
 from dataclasses import dataclass
-from typing import Optional, Dict
+from math import isfinite
+from typing import Dict, Optional
 
-import logging
-import yfinance as yf
-import pandas as pd
 import numpy as np
+import pandas as pd
+import yfinance as yf
+
+from exposure import allocate_portfolio
+from metric_math import calculate_required_metrics, validate_portfolio
 
 # Set up logging
 logging.basicConfig(
@@ -17,11 +21,45 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class TradingConfig:
-    """Configuration for trading parameters."""
+    """Simulation settings with proportional or fixed-cash exposure."""
 
     initial_capital: float = 100000.0  # Starting capital
     transaction_cost_bps: float = 0.1  # Cost per trade in basis points
     risk_free_rate: float = 0.02  # Annual risk-free rate for Sharpe ratio
+    stake: Optional[float] = None  # None allocates all initial capital.
+    exposure_mode: str = "proportional"
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Reject invalid capital, allocation, costs, and annual rates."""
+        if not isfinite(self.initial_capital) or self.initial_capital <= 0:
+            raise ValueError("initial_capital must be finite and positive")
+        if self.stake is not None and (
+            not isfinite(self.stake)
+            or not 0 <= self.stake <= self.initial_capital
+        ):
+            raise ValueError("stake must be finite and between 0 and capital")
+        if (
+            not isfinite(self.transaction_cost_bps)
+            or self.transaction_cost_bps < 0
+        ):
+            raise ValueError(
+                "transaction_cost_bps must be finite and nonnegative"
+            )
+        if not isfinite(self.risk_free_rate):
+            raise ValueError("risk_free_rate must be finite")
+        if self.exposure_mode not in ("proportional", "fixed_cash"):
+            raise ValueError(
+                "exposure_mode must be 'proportional' or 'fixed_cash'"
+            )
+
+    @property
+    def allocation(self) -> float:
+        """Return stake as a fraction of initial capital, for proportional mode."""
+        self.validate()
+        return 1.0 if self.stake is None else self.stake / self.initial_capital
 
 
 class TradingStrategy:
@@ -55,7 +93,13 @@ class TradingStrategy:
             try:
                 # Ensure ticker is uppercase and stripped
                 ticker = ticker.strip().upper()
-                df = yf.download(ticker, start=start, end=end, progress=False)
+                df = yf.download(
+                    ticker,
+                    start=start,
+                    end=end,
+                    progress=False,
+                    auto_adjust=True,
+                )
                 if df.empty:
                     raise ValueError(f"No data retrieved for ticker {ticker}")
 
@@ -64,15 +108,21 @@ class TradingStrategy:
                     df.columns = df.columns.get_level_values(0)
 
                 # Prepare data in required format
-                self.price_data = pd.DataFrame({"date": df.index, "close": df["Close"]})
-                self.price_data["date"] = pd.to_datetime(self.price_data["date"])
+                self.price_data = pd.DataFrame(
+                    {"date": df.index, "close": df["Close"]}
+                )
+                self.price_data["date"] = pd.to_datetime(
+                    self.price_data["date"]
+                )
                 self.price_data = self.price_data.set_index("date").sort_index()
 
                 # Validate fetched data
                 self._validate_data(self.price_data, ticker)
 
             except Exception as e:
-                raise ValueError(f"Failed to fetch data from Yahoo Finance: {str(e)}")
+                raise ValueError(
+                    f"Failed to fetch data from Yahoo Finance: {str(e)}"
+                )
         else:
             raise ValueError(
                 "Must provide either price_data or ticker with start and end dates"
@@ -124,68 +174,83 @@ class TradingStrategy:
             )
 
     def generate_signals(self) -> pd.Series:
-        """Generate trading signals (1: buy, -1: sell, 0: hold)."""
+        """Generate target exposures (1: long, -1: short, 0: flat)."""
         raise NotImplementedError("Must implement generate_signals")
 
     def execute_trades(self) -> None:
-        """Run trades based on signals with transaction costs."""
+        """Apply delayed exposure and costs using the selected exposure mode.
+
+        Row zero is a flat starting-capital observation. Later returns include
+        the fee for entering, exiting, or reversing exposure. Cash earns zero.
+        Unit columns retain the full-allocation path for stake comparisons.
+
+        Raises:
+            ValueError: Prices/signals or the resulting equity are invalid.
+        """
         if not hasattr(self, "price_data"):
             raise ValueError("No price data loaded")
-
-        # Get signals and calculate daily returns
+        self.config.validate()
+        prices = self.price_data["close"]
+        if (
+            prices.empty
+            or not pd.api.types.is_numeric_dtype(prices.dtype)
+            or prices.isna().any()
+            or not np.isfinite(prices).all()
+            or (prices <= 0).any()
+        ):
+            raise ValueError("Execution prices must be finite and positive")
         signals = self.generate_signals()
-        returns = self.price_data["close"].pct_change().fillna(0)
-
-        # Build portfolio
-        self.portfolio = pd.DataFrame(index=self.price_data.index)
-        self.portfolio["signal"] = signals
-        self.portfolio["market_returns"] = returns
-        self.portfolio["position"] = signals.shift(1)  # Next-day execution
-
-        # Apply transaction costs
-        trades = self.portfolio["position"].diff().abs().fillna(0)
-        costs = trades * (self.config.transaction_cost_bps / 10000)
-        self.portfolio["strategy_returns"] = (
-            self.portfolio["position"] * returns - costs
+        if (
+            not isinstance(signals, pd.Series)
+            or not signals.index.equals(prices.index)
+            or not pd.api.types.is_numeric_dtype(signals.dtype)
+            or signals.isna().any()
+            or not np.isfinite(signals).all()
+            or (signals.abs() > 1).any()
+        ):
+            raise ValueError(
+                "Signals must be finite, aligned, and between -1 and 1"
+            )
+        returns = prices.pct_change(fill_method=None).fillna(0)
+        # Unsigned signals must support negative changes when exiting a trade.
+        unit_position = signals.astype(float).shift(1, fill_value=0)
+        turnover = unit_position.diff().fillna(0).abs()
+        unit_returns = (
+            unit_position * returns
+            - turnover * self.config.transaction_cost_bps / 10000
         )
+        portfolio = pd.DataFrame(index=prices.index)
+        portfolio["signal"] = signals
+        portfolio["market_returns"] = returns
+        portfolio["unit_position"] = unit_position
+        portfolio["unit_strategy_returns"] = unit_returns
+        accounting = allocate_portfolio(
+            unit_returns,
+            unit_position,
+            self.config.initial_capital,
+            self.config.initial_capital
+            if self.config.stake is None
+            else self.config.stake,
+            self.config.exposure_mode,
+        )
+        for column in accounting:
+            portfolio[column] = accounting[column]
+        validate_portfolio(portfolio, self.config.initial_capital)
+        self.portfolio = portfolio
+        self.metrics = {}
 
-        # Calculate portfolio value
-        self.portfolio["portfolio_value"] = (
-            1 + self.portfolio["strategy_returns"]
-        ).cumprod() * self.config.initial_capital
-
-    def calculate_metrics(self) -> Dict:
-        """Calculate key performance metrics."""
+    def calculate_metrics(self) -> Dict[str, float]:
+        """Calculate common portfolio metrics, retaining the legacy return key."""
         if self.portfolio.empty:
             raise ValueError("No portfolio data available")
-
-        returns = self.portfolio["strategy_returns"]
-        portfolio_value = self.portfolio["portfolio_value"]
-
-        # Cumulative return
-        cum_return = portfolio_value.iloc[-1] / self.config.initial_capital - 1
-
-        # Annualized metrics
-        annual_return = returns.mean() * 252
-        annual_volatility = returns.std() * np.sqrt(252)
-        sharpe = (
-            (annual_return - self.config.risk_free_rate) / annual_volatility
-            if annual_volatility != 0
-            else 0
+        self.config.validate()
+        metrics = calculate_required_metrics(
+            self.portfolio,
+            self.config.initial_capital,
+            self.config.risk_free_rate,
         )
-
-        # Maximum drawdown
-        rolling_max = portfolio_value.cummax()
-        drawdown = (portfolio_value - rolling_max) / rolling_max
-        max_drawdown = drawdown.min()
-
-        self.metrics = {
-            "cumulative_return": cum_return,
-            "annual_return": annual_return,
-            "sharpe_ratio": sharpe,
-            "max_drawdown": max_drawdown,
-            "volatility": annual_volatility,
-        }
+        metrics["cumulative_return"] = metrics.pop("total_return")
+        self.metrics = metrics
         return self.metrics
 
     def save_results(self, output_dir: str = "results") -> None:

@@ -1,180 +1,241 @@
-# Trading Strategy Backtesting Package
+# strat-build-tool
 
-## Overview
-This Python package provides a flexible framework for backtesting trading strategies on financial data, with support for loading data from Yahoo Finance, executing trades, analyzing performance, and optimizing strategy parameters. It includes implementations of Simple Moving Average (SMA) and Exponential Moving Average (EMA) crossover strategies, a generic backtester, and a robust performance analysis module with required and optional metrics.
+A Python framework for experimenting with trading strategies and historical
+price data. The goal is a reusable library where users bring their own data and
+strategies, while the framework handles simulation and performance analysis.
+The current implementation is a small vectorized backtester run from a source
+checkout. Production trading is a future direction.
 
-## Features
-- **Data Loading**: Fetches historical price data from Yahoo Finance or accepts custom DataFrames.
-- **Strategies**:
-  - Simple Moving Average (SMA) Crossover: Generates buy/sell signals based on short and long SMA crossovers.
-  - Exponential Moving Average (EMA) Crossover: Similar to SMA but uses EMAs for faster trend detection.
-- **Generic Backtester**: Tests any strategy with customizable parameter grids, producing sorted results by performance metrics.
-- **Performance Analysis**:
-  - **Required Metrics**: Total Return, Annual Return, Sharpe Ratio, Max Drawdown, Volatility.
-  - **Optional Metrics**: Sortino Ratio, Win Ratio, Average Trade Return, Calmar Ratio (configurable).
-- **Extensibility**: Easily add new strategies or performance metrics without modifying core components.
-- **Output**: Saves results to CSV files and provides detailed console output with best configurations and strategy comparisons.
+## Current capabilities
 
-## Package Structure
-```
-trading_strategy/
-├── base_strategy.py    # Core trading strategy class and data loading
-├── ma_strategy.py      # Simple Moving Average (SMA) strategy
-├── ema_strategy.py     # Exponential Moving Average (EMA) strategy
-├── performance.py      # Performance analysis with required/optional metrics
-├── backtester.py       # Generic backtester for parameter optimization
-├── main.py             # Example script to run SMA and EMA backtests
-├── backtest_results/   # Output directory for CSV results
-├── pyproject.toml      # Poetry configuration and dependency management
-├── poetry.lock         # Lock file for reproducible dependencies
-└── README.md           # Documentation
-```
+- Load Yahoo Finance adjusted daily closes or supply a pandas DataFrame to a
+  strategy. Reuse one cached price snapshot across parameter grids.
+- Run simple moving average (SMA) and exponential moving average (EMA)
+  strategies, or implement a custom strategy.
+- Choose proportional/compounding or fixed cash exposure.
+- Evaluate parameter grids sequentially and rank results by Sharpe ratio.
+- Calculate total return, annual return, Sharpe ratio, maximum drawdown, and
+  volatility through `PerformanceAnalyzer`. Optional metrics are Sortino ratio,
+  win ratio, average trade return, and Calmar ratio.
+- Print comparisons and export CSV files. The grid result table includes four
+  required metrics and requested optional metrics; it omits volatility.
 
-## Installation
-1. **Clone the Repository** (or copy the files to a directory):
-   ```bash
-   git clone <repository-url>
-   cd trading_strategy
-   ```
+Signals represent exposure: `1` is long, `-1` is short, and `0` is flat.
+Execution uses the previous row's signal. This is a return-based simulation;
+there is no order book, cash ledger, or stop-loss engine yet.
+See [architecture](docs/ARCHITECTURE.md) for exact behavior and
+[known issues](docs/KNOWN_ISSUES.md) before interpreting results.
 
-2. **Install Poetry** (if not already installed):
+## Setup
 
-   ```bash
-   curl -sSL https://install.python-poetry.org | python3 -
-   ```
-   Follow the instructions to add Poetry to your PATH.
+Install Poetry, then run from a checkout:
 
-3. **Install Dependencies using Poetry**:
-   ```bash
-   poetry install
-   ```
-   
-   This will:
-   - Create a virtual environment (if not already active)
-   - Install pandas, yfinance, and plotly with pinned versions
-   - Set up the project for development
-
-4. **Activate the Virtual Environment**
-   ```bash
-   eval $(poetry env activate)
-   ```
-
-5. **Verify Setup**:
-   Ensure all Python files (`base_strategy.py`, `ma_strategy.py`, `ema_strategy.py`, `performance.py`, `backtester.py`, `main.py`) are in the same directory.
-
-## Usage
-The package is designed to be run via `main.py`, which demonstrates backtesting the SMA and EMA strategies on AAPL data.
-
-### Running the Backtest
-```bash
-python main.py
+```sh
+git clone https://github.com/JayThadeshwar/strat-build-tool.git
+cd strat-build-tool
+poetry install --no-root
+poetry check --lock
 ```
 
-This will:
-- Fetch AAPL data from Yahoo Finance (2020-01-01 to 2023-12-31).
-- Backtest SMA and EMA strategies with parameter combinations (short windows: 20, 50, 100; long windows: 100, 200, 300).
-- Calculate required metrics (Total Return, Annual Return, Sharpe Ratio, Max Drawdown, Volatility) and optional metrics (Sortino Ratio, Win Ratio, Calmar Ratio).
-- Output results to console and save them to `backtest_results/AAPL_SimpleMAStrategy_backtest.csv` and `backtest_results/AAPL_EMAStrategy_backtest.csv`.
-- Display the best configuration for each strategy and a comparison table.
+`--no-root` installs the locked dependencies without trying to install this flat
+source tree as a package. Run commands from the repository root so its modules
+are importable. Initial dependency installation requires network access.
 
-### Example Output
+The project declares Python `>=3.9`; compatibility across that range has not
+been validated against the dependency set. The existing development environment
+uses Python 3.11.4. See [known issues](docs/KNOWN_ISSUES.md) for packaging and
+Python-support follow-ups.
+
+## Offline example
+
+After setup, this example runs without market downloads or file output. Start
+`poetry run python` from the repository root and paste the following code:
+
+```python
+import math
+
+import pandas as pd
+
+from base_strategy import TradingConfig
+from performance import PerformanceAnalyzer
+from strategies.ma_strategy import SimpleMAStrategy
+
+prices = pd.DataFrame(
+    {
+        "date": pd.bdate_range("2020-01-01", periods=300),
+        "close": [100 + 0.1 * i + 5 * math.sin(i / 10) for i in range(300)],
+    }
+)
+config = TradingConfig(
+    initial_capital=100_000,
+    stake=50_000,
+    transaction_cost_bps=10,
+    exposure_mode="proportional",
+)
+strategy = SimpleMAStrategy(short_window=20, long_window=50, config=config)
+strategy.load_data(price_data=prices)
+strategy.execute_trades()
+
+analyzer = PerformanceAnalyzer(
+    initial_cash=100_000,
+    stake=50_000,
+    commission=0.001,
+    exposure_mode="proportional",
+    optional_metrics=["sortino_ratio", "win_ratio", "calmar_ratio"],
+)
+print(pd.Series(analyzer.analyze(strategy.portfolio)).round(4))
 ```
-=== Backtesting SimpleMAStrategy ===
-Results for AAPL (SimpleMAStrategy)
- short_window long_window total_return annual_return sharpe_ratio max_drawdown sortino_ratio win_ratio calmar_ratio
-           20         200       0.1234        0.0345       0.2500      -0.3000        0.3500    0.4500       0.1150
-           50         200       0.0875        0.0264       0.0500      -0.4210        0.0700    0.4200       0.0627
- ...
 
-Results saved to 'backtest_results/AAPL_SimpleMAStrategy_backtest.csv'
-Best SimpleMAStrategy Configuration
-Short Window: 20
-Long Window: 200
-Total Return:   12.34%
-Annual Return:  3.45%
-Sharpe Ratio:   0.25
-Max Drawdown:   -30.00%
-Sortino Ratio: 0.3500
-Win Ratio: 0.4500
-Calmar Ratio: 0.1150
+Provide at least 200 rows with datetime `date` values and positive numeric
+`close` prices. The example allocates 50% of equity: `stake / initial_capital`
+is fixed for the run and applied once during execution. Unallocated cash earns
+no interest. The initial portfolio row has zero exposure and return and retains
+the initial capital. Analysis consumes those actual portfolio returns without
+applying the stake again.
 
-=== Backtesting EMAStrategy ===
-Results for AAPL (EMAStrategy)
- short_span long_span total_return annual_return sharpe_ratio max_drawdown sortino_ratio win_ratio calmar_ratio
-         20       200       0.1350        0.0380       0.2800      -0.2800        0.4000    0.4600       0.1357
-         ...
+To use constant cash exposure, set `exposure_mode="fixed_cash"` on the config
+and analyzer above. It applies the same cash stake to each delayed signal;
+profits and losses change equity without increasing that stake. With zero costs,
+capital 100, stake 50, and market moves +20% then -10%, proportional exposure
+ends at 104.50 and fixed cash exposure ends at 105.00. Fixed cash mode raises an
+error if the desired absolute exposure exceeds the equity available before that
+row; it does not silently borrow or reduce the requested exposure.
 
-=== Strategy Comparison ===
- Strategy  Sharpe Ratio  Total Return  Max Drawdown  Sortino Ratio  Calmar Ratio
-      SMA        0.2500        0.1234       -0.3000         0.3500        0.1150
-      EMA        0.2800        0.1350       -0.2800         0.4000        0.1357
+Both modes apply fees to signal changes and leave unused cash earning no
+interest. They do not model the extra rebalancing trades that a real fixed-cash
+position might require as prices move. See [architecture](docs/ARCHITECTURE.md)
+for formulas and stake-comparison behavior.
+
+Custom DataFrames are supported by `TradingStrategy.load_data`; the current
+`Backtester` constructor accepts ticker/date inputs, not a DataFrame.
+
+## Yahoo Finance parameter-grid example
+
+```sh
+poetry run python main.py
+poetry run python main.py --exposure-mode fixed_cash
+poetry run python main.py --help
 ```
 
-### Customizing Parameters
-Edit `main.py` to modify:
-- **Ticker**: Change `ticker="AAPL"` to another stock (e.g., "MSFT", "GOOGL").
-- **Date Range**: Adjust `start` and `end` (e.g., `start="2018-01-01"`, `end="2024-12-31"`).
-- **Parameters**: Update `short_windows` and `long_windows` (e.g., `[10, 30, 60]`, `[150, 250, 400]`).
-- **Financial Settings**: Modify `initial_cash`, `stake`, `commission`.
-- **Optional Metrics**: Change `optional_metrics` (e.g., `['sortino_ratio', 'avg_trade_return']`).
+The default is **Proportional / Compounding Exposure**; the second command
+selects **Fixed Cash Exposure**. Help is available offline. Both backtest commands
+require internet access and write results to the same filenames, overwriting
+previous output. The script downloads AAPL data
+for `2020-01-01` through the requested end date `2023-12-31`, tests SMA and EMA
+parameter pairs, and prints each ranked table. On successful runs it saves:
 
-## Extending the Package
-### Adding a New Strategy
-1. Create a new file (e.g., `rsi_strategy.py`):
-   ```python
-   from base_strategy import TradingStrategy, TradingConfig
-   import pandas as pd
-   from typing import Optional
+- `backtest_results/AAPL_SimpleMAStrategy_backtest.csv`
+- `backtest_results/AAPL_EMAStrategy_backtest.csv`
+- `backtest_results/AAPL_prices.csv`
+- `backtest_results/AAPL_data_metadata.json`
 
-   class RSIStrategy(TradingStrategy):
-       def __init__(self, period: int = 14, overbought: float = 70, oversold: float = 30, config: Optional[TradingConfig] = None):
-           super().__init__(config)
-           self.period = period
-           self.overbought = overbought
-           self.oversold = oversold
+The download explicitly uses `auto_adjust=True`; the resulting `Close` series
+reflects Yahoo Finance split/dividend adjustments. This is the fixed Yahoo data
+basis, with no runtime raw/adjusted selector. There is no separate dividend cash
+payment in the simulation. Custom DataFrame users choose and document their own
+price basis.
 
-       def generate_signals(self) -> pd.Series:
-           # Implement RSI calculation and signals
-           pass
-   ```
+Both grids reuse one cached snapshot on their shared `Backtester` instance.
+The CLI prints successes/attempts, failures, best configurations, comparisons,
+and the snapshot's paths and SHA-256. The hash identifies the exact saved CSV
+bytes. Metadata records the request, observed dates, provider/version/options,
+retrieval time, execution/analysis settings, parameter grids, and outcomes.
+Future downloads can differ; preserve the exported pair when retaining a run.
 
-2. Update `main.py` to include the new strategy:
-   ```python
-   from rsi_strategy import RSIStrategy
-   rsi_param_grid = [{'period': p, 'overbought': ob, 'oversold': os} for p in [14, 21] for ob in [70, 80] for os in [20, 30]]
-   run_strategy_backtest(backtester, RSIStrategy, "RSIStrategy", rsi_param_grid)
-   ```
+Exit status is **0** only when every requested configuration and export succeeds,
+**1** for partial or complete run failures or export/reporting failure, and **2**
+for invalid CLI arguments. Successful subsets are still exported and labeled
+partial. A snapshot is saved once after both grids if prices were acquired;
+a failed download does not create a snapshot.
 
-### Adding a New Performance Metric
-1. In `performance.py`, add a new method and register it:
-   ```python
-   def _calculate_new_metric(self, portfolio: pd.DataFrame, scaled_returns: pd.Series) -> float:
-       # Implement metric logic
-       return value
+For library callers, `results.attrs` carries `attempted`, `succeeded`, `failed`,
+and structured `failures`; `backtester.last_failures` describes the latest grid.
+The cache is keyed by normalized ticker/start/end and persists between grids.
+Call `backtester.refresh_data()` to discard prices or a cached download error;
+the next nonempty grid attempts acquisition. Changing the request key also
+invalidates the cache. `backtester.save_data_snapshot()` exports cached data
+without triggering a download.
 
-   self.optional_metric_functions = {
-       ...,  # Existing metrics
-       'new_metric': self._calculate_new_metric
-   }
-   ```
+Edit `main.py` to change the ticker, dates, short/long windows, initial cash,
+stake, commission, or optional metrics. `commission=0.001` means 0.1%, or 10
+basis points. Direct `TradingConfig` construction instead accepts basis points;
+its default is 0.1 basis points.
 
-2. Include it in `main.py`:
-   ```python
-   backtester = Backtester(..., optional_metrics=['sortino_ratio', 'new_metric'])
-   ```
+## Source layout
 
-## Requirements
-- Python 3.9+
-- Libraries: `yfinance`, `pandas`, `numpy`, `plotly`
-- Internet connection for Yahoo Finance data
+```text
+strat-build-tool/
+├── base_strategy.py       # Data loading, strategy base, vectorized execution
+├── backtester.py          # Parameter-grid orchestration and CSV export
+├── performance.py         # Analysis and stake comparisons
+├── metric_math.py         # Shared required-metric calculations
+├── exposure.py            # Proportional and fixed cash portfolio construction
+├── strategies/
+│   ├── ma_strategy.py     # SMA strategy
+│   └── ema_strategy.py    # EMA strategy
+├── main.py                # Online example and strategy comparison
+├── pyproject.toml         # Project metadata and dependencies
+├── poetry.lock            # Locked dependency versions
+├── AGENTS.md              # Agent workflow and repository rules
+├── CONTRIBUTING.md        # Developer standards and verification
+└── docs/                  # Architecture, known issues, and roadmap
+```
 
-## Notes
-- **Data Source**: Relies on Yahoo Finance; ensure a stable connection.
-- **Performance**: Backtests run sequentially; parallel processing could be added for large parameter grids.
-- **Error Handling**: Gracefully skips invalid parameter sets or data issues, with clear error messages.
+`backtest_results/` is used by the online example. A strategy's `save_results()`
+method writes `results/portfolio.csv` and `results/metrics.csv` by default;
+call `calculate_metrics()` first to populate its metrics. That method uses
+`cumulative_return` instead of the analyzer's `total_return` key.
 
-## License
-This project is licensed under the MIT License.
+## Extending the framework
 
-## Contributing
-Feel free to submit issues or pull requests to enhance strategies, metrics, or performance. Suggestions for new features (e.g., visualizations, additional data sources) are welcome!
+For a new strategy, create a module under `strategies/`, subclass
+`TradingStrategy`, and implement `generate_signals() -> pd.Series`. Return
+finite exposures between -1 and 1 aligned exactly to `self.price_data.index`,
+using only information available at each row. Accept `config` and strategy
+parameters in the constructor, and
+call `super().__init__(config)`. Follow the existing SMA/EMA implementations.
+
+Import your class from `strategies.<module>` and pass it with a list of parameter
+dictionaries to `Backtester.run_backtest()`, or load a DataFrame directly into
+an instance as in the offline example. Keep the same parameter keys across a
+grid. Implement and test validation for new strategy parameters. Each grid
+strategy receives independent copies of configuration and cached prices. If you
+override `load_data`, accept `price_data=` and `ticker=`; ticker-only overrides
+from the older download-per-strategy flow need updating.
+
+For a new optional metric, add a method to `PerformanceAnalyzer` accepting the
+portfolio and actual allocated returns, register it in
+`optional_metric_functions`, and
+select its key through `optional_metrics`. Document units, treatment of missing
+values, and denominator edge cases, and add deterministic tests.
+
+## Development and project direction
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). Agents should read
+[AGENTS.md](AGENTS.md), then the relevant source and
+[architecture](docs/ARCHITECTURE.md). Poetry is the dependency manager. Ruff and
+pytest provide linting/formatting and deterministic regression tests. To run
+the development checks:
+
+```sh
+poetry install --no-root --with dev
+poetry run ruff check .
+poetry run ruff format --check .
+poetry run pytest
+```
+
+[Test goals](tests/README.md) explain each area of coverage and the regression
+tests for corrected accounting defects. CI remains follow-up work.
+
+The [roadmap](docs/ROADMAP.md) links all five current GitHub issues covering
+visualization, parallel execution, walk-forward optimization, event-driven
+execution with stop-loss support, and the bring-your-own-data/strategy vision.
+These are planned capabilities. Plotly is already a dependency, but no
+visualizer is implemented. Code and tooling follow-ups are tracked in
+[known issues](docs/KNOWN_ISSUES.md).
+
+## License status
+
+The earlier README stated MIT licensing, but this checkout has no license file.
+The maintainer must confirm and add the intended license before the documentation
+can present licensing as established.
