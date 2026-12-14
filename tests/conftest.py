@@ -10,7 +10,7 @@ import yfinance as yf
 def block_market_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail accidental downloads; loader tests must install an explicit fake."""
 
-    def unexpected_download(*args: object, **kwargs: object) -> NoReturn:
+    def unexpected_download(*_args: object, **_kwargs: object) -> NoReturn:
         pytest.fail("Live market downloads are forbidden; mock yf.download.")
 
     monkeypatch.setattr(yf, "download", unexpected_download)

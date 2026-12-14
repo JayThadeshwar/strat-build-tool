@@ -30,9 +30,13 @@ def make_strategy(
     """Load 200 deterministic daily prices for an execution scenario."""
     strategy = PrescribedSignalStrategy(
         signals,
-        config
-        if config is not None
-        else TradingConfig(initial_capital=1000.0, transaction_cost_bps=10.0),
+        (
+            config
+            if config is not None
+            else TradingConfig(
+                initial_capital=1000.0, transaction_cost_bps=10.0
+            )
+        ),
     )
     strategy.load_data(
         price_data=pd.DataFrame(
@@ -168,7 +172,7 @@ def test_initial_row_has_finite_flat_accounting(direction: int) -> None:
 
 
 def test_flat_strategy_preserves_capital_despite_market_changes() -> None:
-    """Charge no fees or market exposure when every requested position is flat."""
+    """Apply no fees or exposure when all requested positions are flat."""
     strategy = make_strategy([0] * 200, [100.0 + index for index in range(200)])
 
     strategy.execute_trades()
@@ -292,7 +296,7 @@ def test_execution_rejects_invalid_signals(signal: float) -> None:
 def test_execution_rejects_misaligned_signal_index(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reject an output index that would silently misalign exposure to prices."""
+    """Reject an index that would silently misalign exposure to prices."""
     strategy = make_strategy([1] * 200, [100.0] * 200)
     monkeypatch.setattr(
         strategy, "generate_signals", lambda: pd.Series([1] * 200)
@@ -315,7 +319,7 @@ def test_execution_rejects_invalid_prices_after_loading(price: float) -> None:
 
 
 def test_execution_rejects_losses_beyond_total_equity() -> None:
-    """Reject short losses exceeding 100% instead of compounding negative cash."""
+    """Reject short losses beyond 100% before compounding negative cash."""
     strategy = make_strategy([-1] * 200, [100.0] + [250.0] * 199)
 
     with pytest.raises(ValueError):
@@ -323,7 +327,7 @@ def test_execution_rejects_losses_beyond_total_equity() -> None:
 
 
 def test_execution_rejects_nonfinite_equity() -> None:
-    """Reject overflowed equity even when input capital and prices are finite."""
+    """Reject equity overflow even with finite initial capital and prices."""
     strategy = make_strategy(
         [1] * 200,
         [100.0] + [200.0] * 199,
@@ -336,7 +340,7 @@ def test_execution_rejects_nonfinite_equity() -> None:
 
 
 def test_direct_metrics_match_analyzer_for_allocated_portfolio() -> None:
-    """Use identical allocated returns and risk-free rates in both metric APIs."""
+    """Use identical returns and risk-free rates in both metric APIs."""
     strategy = make_strategy(
         [0, 1, -1, 0] + [0] * 196,
         [100.0, 110.0, 121.0, 108.9] + [108.9] * 196,
@@ -382,7 +386,7 @@ def test_direct_metrics_match_analyzer_for_allocated_portfolio() -> None:
 def test_nullable_missing_values_cannot_skip_execution_validation(
     target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reject nullable NA even on the final row where a signal is not executed."""
+    """Reject nullable NA on the last row, even though it is not executed."""
     strategy = make_strategy([1] * 200, [100.0] * 200)
     if target == "price":
         strategy.price_data["close"] = strategy.price_data["close"].astype(

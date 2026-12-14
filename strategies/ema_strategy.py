@@ -1,3 +1,5 @@
+"""Generate exposures from exponential moving-average crossovers."""
+
 from typing import Optional
 
 import pandas as pd

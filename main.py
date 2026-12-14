@@ -1,3 +1,5 @@
+"""Run and report the example SMA and EMA parameter grids."""
+
 import argparse
 import itertools
 from typing import Optional, Sequence
@@ -12,7 +14,7 @@ from strategies.ma_strategy import SimpleMAStrategy
 def run_strategy_backtest(
     backtester, strategy_class, strategy_name, param_grid
 ):
-    """Report completion and export successful rows, preserving failure status."""
+    """Export successful rows and report complete or partial grid failure."""
     print(f"\n=== Backtesting {strategy_name} ===")
     try:
         results = backtester.run_backtest(strategy_class, param_grid)
@@ -58,7 +60,8 @@ def run_strategy_backtest(
         return results
     except Exception as error:
         print(
-            f"Backtest, export, or reporting failed for {strategy_name}: {error}"
+            "Backtest, export, or reporting failed for "
+            f"{strategy_name}: {error}"
         )
         return None
 

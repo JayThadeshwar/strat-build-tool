@@ -1,3 +1,5 @@
+"""Configure strategies, validate price data, and execute portfolio returns."""
+
 import logging
 import os
 from dataclasses import dataclass
@@ -57,7 +59,7 @@ class TradingConfig:
 
     @property
     def allocation(self) -> float:
-        """Return stake as a fraction of initial capital, for proportional mode."""
+        """Return the initial-capital fraction used by proportional mode."""
         self.validate()
         return 1.0 if self.stake is None else self.stake / self.initial_capital
 
@@ -119,13 +121,14 @@ class TradingStrategy:
                 # Validate fetched data
                 self._validate_data(self.price_data, ticker)
 
-            except Exception as e:
+            except Exception as error:
                 raise ValueError(
-                    f"Failed to fetch data from Yahoo Finance: {str(e)}"
-                )
+                    f"Failed to fetch data from Yahoo Finance: {error}"
+                ) from error
         else:
             raise ValueError(
-                "Must provide either price_data or ticker with start and end dates"
+                "Must provide either price_data or ticker "
+                "with start and end dates"
             )
 
     def _validate_data(self, data: pd.DataFrame, ticker: str) -> None:
@@ -133,7 +136,8 @@ class TradingStrategy:
         min_data_points = 200  # Enough for long moving averages
         if len(data) < min_data_points:
             raise ValueError(
-                f"Insufficient data for {ticker}: {len(data)} points, minimum {min_data_points} required"
+                f"Insufficient data for {ticker}: {len(data)} points, "
+                f"minimum {min_data_points} required"
             )
 
         # Check for non-negative prices
@@ -147,11 +151,15 @@ class TradingStrategy:
         nan_percentage = nan_count / len(data) * 100
         if nan_percentage > 5:
             raise ValueError(
-                f"Excessive missing data for {ticker}: {nan_percentage:.2f}% NaN values"
+                f"Excessive missing data for {ticker}: "
+                f"{nan_percentage:.2f}% NaN values"
             )
-        elif nan_count > 0:
+        if nan_count > 0:
             logger.warning(
-                f"Minor missing data for {ticker}: {nan_count} NaN values, filling with forward fill"
+                "Minor missing data for %s: %s NaN values, "
+                "filling with forward fill",
+                ticker,
+                nan_count,
             )
             data["close"] = data["close"].ffill()
 
@@ -159,7 +167,9 @@ class TradingStrategy:
         date_diffs = data.index.to_series().diff().dt.days
         if len(date_diffs) > 1 and date_diffs[1:].max() > 5:
             logger.warning(
-                f"Large gaps detected in {ticker} data: Max gap {date_diffs.max()} days"
+                "Large gaps detected in %s data: Max gap %s days",
+                ticker,
+                date_diffs.max(),
             )
 
         # Check for extreme outliers (price changes > 50% in one day)
@@ -169,8 +179,11 @@ class TradingStrategy:
         if not extreme_moves.empty:
             extreme_dates = extreme_moves.index.strftime("%Y-%m-%d").tolist()
             logger.warning(
-                f"Extreme price movements detected for {ticker}: "
-                f"{len(extreme_moves)} days with >50% change. Dates: {extreme_dates}"
+                "Extreme price movements detected for %s: "
+                "%s days with >50%% change. Dates: %s",
+                ticker,
+                len(extreme_moves),
+                extreme_dates,
             )
 
     def generate_signals(self) -> pd.Series:
@@ -228,9 +241,11 @@ class TradingStrategy:
             unit_returns,
             unit_position,
             self.config.initial_capital,
-            self.config.initial_capital
-            if self.config.stake is None
-            else self.config.stake,
+            (
+                self.config.initial_capital
+                if self.config.stake is None
+                else self.config.stake
+            ),
             self.config.exposure_mode,
         )
         for column in accounting:
@@ -240,7 +255,7 @@ class TradingStrategy:
         self.metrics = {}
 
     def calculate_metrics(self) -> Dict[str, float]:
-        """Calculate common portfolio metrics, retaining the legacy return key."""
+        """Calculate shared metrics while retaining the legacy return key."""
         if self.portfolio.empty:
             raise ValueError("No portfolio data available")
         self.config.validate()

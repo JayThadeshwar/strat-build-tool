@@ -15,7 +15,7 @@ from base_strategy import TradingConfig, TradingStrategy
 
 @pytest.fixture(autouse=True)
 def synthetic_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Provide a consistent validated market snapshot for orchestration tests."""
+    """Provide a validated market snapshot for orchestration tests."""
     monkeypatch.setattr(
         yf,
         "download",
@@ -26,8 +26,8 @@ def synthetic_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.fixture
-def backtester() -> Backtester:
+@pytest.fixture(name="backtester")
+def make_backtester() -> Backtester:
     """Return a full-stake analyzer with explicit optional metrics."""
     return Backtester(
         ticker="EXAMPLE",
@@ -68,7 +68,7 @@ class ParameterizedControlledStrategy(ControlledStrategy):
     """Accept arbitrary custom parameter names with known portfolio returns."""
 
     def __init__(
-        self, config: TradingConfig, direction: int = 1, **parameters
+        self, config: TradingConfig, direction: int = 1, **_parameters
     ) -> None:
         super().__init__(config, direction)
 
@@ -108,7 +108,9 @@ def test_metric_parameter_collision_is_reported_as_failed_configuration(
         {
             "params": {metric: 999.0},
             "error_type": "ValueError",
-            "error": f"Strategy parameters collide with calculated metrics: {metric}",
+            "error": (
+                f"Strategy parameters collide with calculated metrics: {metric}"
+            ),
         }
     ]
     assert backtester.last_failures == result.attrs["failures"]
@@ -158,7 +160,9 @@ def test_metric_collision_preserves_valid_ranked_results_and_exports(
     exported = pd.read_csv(tmp_path / "EXAMPLE_Controlled_backtest.csv")
     pd.testing.assert_frame_equal(exported, result.reset_index(drop=True))
     snapshot = backtester.save_data_snapshot(str(tmp_path))
-    metadata = json.loads(Path(snapshot["metadata_path"]).read_text())
+    metadata = json.loads(
+        Path(snapshot["metadata_path"]).read_text(encoding="utf-8")
+    )
     assert metadata["runs"][-1]["outcome"] == result.attrs
 
 

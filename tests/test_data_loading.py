@@ -6,8 +6,8 @@ import pytest
 from base_strategy import TradingStrategy
 
 
-@pytest.fixture
-def prices() -> pd.DataFrame:
+@pytest.fixture(name="prices")
+def make_prices() -> pd.DataFrame:
     """Return valid prices at the minimum supported history length."""
     return pd.DataFrame(
         {
@@ -68,7 +68,7 @@ def test_missing_prices_up_to_five_percent_are_forward_filled(
     ).all()
     assert (
         strategy.price_data["close"].iloc[missing_count + 1]
-        == (prices["close"].iloc[missing_count + 1])
+        == prices["close"].iloc[missing_count + 1]
     )
 
 
@@ -146,10 +146,10 @@ def test_missing_data_source_is_rejected() -> None:
 def test_yahoo_adjusted_price_policy_is_explicit(
     prices: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Pin adjusted closes so provider default changes cannot alter a backtest."""
+    """Pin adjusted closes to protect against provider default changes."""
     calls = []
 
-    def download(ticker: str, **kwargs: object) -> pd.DataFrame:
+    def download(_ticker: str, **kwargs: object) -> pd.DataFrame:
         calls.append(kwargs)
         return prices.set_index("date").rename(columns={"close": "Close"})
 
