@@ -24,7 +24,9 @@ Signals represent exposure: `1` is long, `-1` is short, and `0` is flat.
 Execution uses the previous row's signal. This is a return-based simulation;
 there is no order book, cash ledger, or stop-loss engine yet.
 See [architecture](docs/ARCHITECTURE.md) for exact behavior and
-[known issues](docs/KNOWN_ISSUES.md) before interpreting results.
+[known issues](docs/KNOWN_ISSUES.md) before interpreting results. Significant
+defects and their verification history are tracked in the
+[bug-report index](docs/bugs/README.md).
 
 ## Setup
 
@@ -178,7 +180,7 @@ strat-build-tool/
 ├── poetry.lock            # Locked dependency versions
 ├── AGENTS.md              # Agent workflow and repository rules
 ├── CONTRIBUTING.md        # Developer standards and verification
-└── docs/                  # Architecture, known issues, and roadmap
+└── docs/                  # Architecture, known issues, bug reports, and roadmap
 ```
 
 `backtest_results/` is used by the online example. A strategy's `save_results()`

@@ -105,6 +105,13 @@ and CI are follow-up proposals; no mypy, Makefile, or CI behavior is implied her
 
 ## Review and handoff
 
+- Apply the [bug-report workflow](docs/bugs/README.md) to significant defects
+  found during implementation or review. Use the [template](docs/bugs/TEMPLATE.md),
+  check for duplicates, and update the report and index together. Record findings
+  even when fixed immediately; minor suggestions can remain review comments.
+- Include report IDs in review/PR handoffs. Read-only reviewers must hand off
+  qualifying findings for the implementing agent to persist. Close reports only
+  with a fix reference and verification evidence; retain their history.
 - Explain the problem and resulting behavior; link the relevant issue.
 - For numerical or API changes, show a concrete input and before/after outcome.
 - Flag swallowed exceptions, dropped records, and incomplete result sets that
