@@ -213,11 +213,12 @@ values, and denominator edge cases, and add deterministic tests.
 
 ## Development and project direction
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md). Agents should read
-[AGENTS.md](AGENTS.md), then the relevant source and
-[architecture](docs/ARCHITECTURE.md). Poetry is the dependency manager. Ruff and
-pytest provide linting/formatting and deterministic regression tests. To run
-the development checks:
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). Agents must read
+[AGENTS.md](AGENTS.md) and follow [WORKFLOW.md](docs/WORKFLOW.md), then read the
+relevant source and [architecture](docs/ARCHITECTURE.md). Poetry is the dependency
+manager. Ruff and pytest provide linting/formatting and deterministic regression
+tests. To run
+the configured development checks:
 
 ```sh
 poetry install --no-root --with dev
@@ -227,7 +228,11 @@ poetry run pytest
 ```
 
 [Test goals](tests/README.md) explain each area of coverage and the regression
-tests for corrected accounting defects. CI remains follow-up work.
+tests for corrected accounting defects. The complete pre-push workflow also
+requires Black compatibility, Pylint scores strictly above 9.5 for runtime and
+all Python including tests, and a fresh ephemeral Codex review. Black/Pylint
+need the [isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are
+not installed by the Poetry command above. CI remains follow-up work.
 
 The [roadmap](docs/ROADMAP.md) links all five current GitHub issues covering
 visualization, parallel execution, walk-forward optimization, event-driven
