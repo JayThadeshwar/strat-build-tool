@@ -55,6 +55,14 @@ formatting changes. State their intended action briefly and proceed.
 
 ## Implement with test-driven development
 
+Before adding a utility or helper, use `rg` to inspect existing definitions and
+call sites. Reuse or extend the appropriate central function rather than
+reimplementing the same contract. Keep shared logic in its owning domain module;
+avoid parallel utility files or copied local helpers. If a new helper is needed,
+explain why the existing functions do not fit. Reuse test fixtures and setup
+helpers where appropriate, while keeping expected outcomes independent of the
+production implementation under test.
+
 For behavior changes, read [test goals](../tests/README.md) and use this cycle:
 
 1. Add a deterministic offline test for the required behavior. Run it and verify
@@ -69,6 +77,12 @@ relevant validation, not artificial tests. Follow the
 [bug-report workflow](bugs/README.md) for significant findings, including defects
 fixed during this task. Preserve unrelated edits and update affected context
 documents with the implementation.
+
+Never delete, skip, or weaken existing assertions to make tests pass. This
+includes adding skip/xfail markers, deselecting failing tests, relaxing numeric
+tolerances, removing boundary cases, or replacing precise checks with weaker
+expectations for that purpose. Fix the implementation; passing results obtained
+by bypassing existing checks do not satisfy TDD or the validation gate.
 
 ## Validation
 
@@ -232,6 +246,12 @@ the implementation conversation or previous reviewer conclusions.
 
 The reviewer checks the actual final diff against the task and repository
 contracts, reports actionable findings with evidence, and makes no file edits.
+It must search existing utilities and call sites to identify equivalent new
+helpers or copied logic that should use a central implementation. It must also
+inspect test changes for deleted, skipped, or weakened assertions, including
+changes to tolerances, markers, and test selection. Independent expected values
+must remain independent; deduplication must not make a test derive its expected
+answer from the production function it is checking.
 It must hand significant findings back for the implementing agent to persist
 under the [bug-report workflow](bugs/README.md). It does not create branches,
 run another review, commit, or push.
@@ -254,6 +274,9 @@ Before committing, confirm:
 
 - [ ] The task and acceptance criteria are met; any required plan is current.
 - [ ] Behavior changes have failing-then-passing test evidence.
+- [ ] Existing utilities were checked and reused; any new helper is justified.
+- [ ] No existing assertions were deleted, skipped, or weakened to make tests
+      pass, and expected outcomes remain independently verified.
 - [ ] Poetry, Ruff, pytest, Black, and both strict Pylint gates passed.
 - [ ] The fresh read-only review covers the final diff; findings are addressed.
 - [ ] Significant defects have reports/index entries and are named in the handoff.
