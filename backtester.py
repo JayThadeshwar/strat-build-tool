@@ -141,8 +141,14 @@ class Backtester:
         strategy_class: Type[TradingStrategy],
         param_grid: List[Dict[str, Any]],
     ) -> pd.DataFrame:
-        """Run backtest for a strategy with given parameter combinations."""
+        """Run a grid, recording metric-name collisions as failed parameters.
+
+        Parameters may not overwrite any calculated metric, including
+        volatility and requested optional metrics. Valid runs retain their
+        existing column names; parameter columns use the first successful run.
+        """
         results = []
+        parameter_columns = []
         self.last_failures = []
         request_error = None
         try:
@@ -179,7 +185,15 @@ class Backtester:
 
                 # Analyze performance
                 metrics = self.analyzer.analyze(strategy.portfolio)
+                collisions = sorted(params.keys() & metrics.keys())
+                if collisions:
+                    raise ValueError(
+                        "Strategy parameters collide with calculated metrics: "
+                        + ", ".join(collisions)
+                    )
                 metrics.update(params)  # Include parameters in results
+                if not results:
+                    parameter_columns = list(params)
                 results.append(metrics)
 
             except Exception as e:
@@ -196,7 +210,7 @@ class Backtester:
         results_df = pd.DataFrame(results)
         if not results_df.empty:
             columns = (
-                list(param_grid[0])
+                parameter_columns
                 + [
                     "total_return",
                     "annual_return",

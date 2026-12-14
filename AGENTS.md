@@ -10,6 +10,7 @@ Production trading is a future direction, not a current capability.
 - [Architecture](docs/ARCHITECTURE.md): implementation and data contracts.
 - [Contributing](CONTRIBUTING.md): development and review standards.
 - [Known issues](docs/KNOWN_ISSUES.md): limitations and engineering follow-ups.
+- [Bug reports](docs/bugs/README.md): significant defects, evidence, and status.
 - [Roadmap](docs/ROADMAP.md): project vision and linked GitHub proposals.
 
 Read the nearest implementation and any affected tests before changing behavior.
@@ -104,3 +105,21 @@ Review silent contract changes and swallowed errors or dropped results. Give a
 concrete input, expected outcome, observed outcome, and useful regression test.
 Summarize what changed, checks actually run, and remaining limitations. State
 which checks could not run and why.
+
+## Significant bugs found during implementation or review
+
+Follow the [bug-report workflow](docs/bugs/README.md) and use its
+[template](docs/bugs/TEMPLATE.md) for defects materially affecting the library's
+core behavior or supported workflows. Search existing reports first. Create or
+update a report and its index entry even if the defect is fixed in the same task;
+include its ID in the handoff. Keep suspected causes separate from verified
+evidence and record the tested revision. Do not promote feature requests or
+documented limitations to confirmed bugs without a violated contract.
+
+When review permissions or output constraints prevent file edits, report the
+finding in the permitted format and supply report text/filename when possible;
+otherwise flag the required report for the implementing agent. That agent must
+persist qualifying findings when addressing the review. Never claim a file was
+created in a read-only review. Resolving a report requires a fix reference and
+verification; retain resolved reports. This rule authorizes local documentation,
+not unrelated fixes or automatic publication of GitHub issues.

@@ -230,8 +230,17 @@ Every result, including an empty one, has DataFrame attributes `attempted`,
 `succeeded`, `failed`, and `failures`. Each failure records a copied `params`
 dictionary, `error_type`, and `error` text. `last_failures` is reset on each grid
 and exposes its failure list. Results include `data_sha256` when a snapshot is
-available. Parameter columns derive from the first grid dictionary, so use
-consistent keys across the grid. DataFrame attributes are not CSV columns.
+available. Parameter columns derive from the first successful configuration, so
+use consistent keys across successful configurations. Rejected configurations
+do not determine the output parameter columns. DataFrame attributes are not CSV
+columns.
+
+After analysis and before combining parameters with metrics, the runner rejects
+any configuration whose parameter names collide with calculated metric keys.
+This includes volatility and requested optional metrics. The collision is a
+recorded `ValueError`; valid configurations continue and failure counts remain
+accurate. An optional metric name remains a usable parameter when that metric
+was not requested. Existing noncolliding parameter/metric names are unchanged.
 
 The returned columns are parameters, `total_return`, `annual_return`,
 `sharpe_ratio`, `max_drawdown`, and selected optional metrics. Although the

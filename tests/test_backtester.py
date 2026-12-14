@@ -1,5 +1,6 @@
 """Verify grid orchestration and exports using controlled offline portfolios."""
 
+import json
 import math
 from pathlib import Path
 from statistics import stdev
@@ -61,6 +62,121 @@ class ControlledStrategy(TradingStrategy):
                 "position": [self.direction] * 3,
             }
         )
+
+
+class ParameterizedControlledStrategy(ControlledStrategy):
+    """Accept arbitrary custom parameter names with known portfolio returns."""
+
+    def __init__(
+        self, config: TradingConfig, direction: int = 1, **parameters
+    ) -> None:
+        super().__init__(config, direction)
+
+
+COLLIDING_METRICS = [
+    "total_return",
+    "annual_return",
+    "sharpe_ratio",
+    "max_drawdown",
+    "volatility",
+    "win_ratio",
+    "sortino_ratio",
+    "avg_trade_return",
+    "calmar_ratio",
+]
+
+
+@pytest.mark.parametrize("metric", COLLIDING_METRICS)
+def test_metric_parameter_collision_is_reported_as_failed_configuration(
+    metric: str, backtester: Backtester
+) -> None:
+    """Reject overwriting any calculated metric, including hidden volatility."""
+    backtester.analyzer.optional_metrics = [
+        "win_ratio",
+        "sortino_ratio",
+        "avg_trade_return",
+        "calmar_ratio",
+    ]
+    result = backtester.run_backtest(
+        ParameterizedControlledStrategy, [{metric: 999.0}]
+    )
+
+    assert result.empty
+    assert result.attrs["attempted"] == result.attrs["failed"] == 1
+    assert result.attrs["succeeded"] == 0
+    assert result.attrs["failures"] == [
+        {
+            "params": {metric: 999.0},
+            "error_type": "ValueError",
+            "error": f"Strategy parameters collide with calculated metrics: {metric}",
+        }
+    ]
+    assert backtester.last_failures == result.attrs["failures"]
+
+
+@pytest.mark.parametrize("metric", COLLIDING_METRICS)
+@pytest.mark.parametrize("invalid_first", [True, False])
+def test_metric_collision_preserves_valid_ranked_results_and_exports(
+    metric: str,
+    invalid_first: bool,
+    backtester: Backtester,
+    tmp_path: Path,
+) -> None:
+    """Keep valid measurements and parameters even if the first row collides."""
+    backtester.analyzer.optional_metrics = [
+        "win_ratio",
+        "sortino_ratio",
+        "avg_trade_return",
+        "calmar_ratio",
+    ]
+    valid = [{"direction": -1}, {"direction": 1}]
+    invalid = [{metric: 999.0}]
+    grid = invalid + valid if invalid_first else valid + invalid
+
+    result = backtester.run_backtest(ParameterizedControlledStrategy, grid)
+
+    assert result.columns.is_unique
+    assert result["direction"].tolist() == [1, -1]
+    assert result["total_return"].tolist() == pytest.approx(
+        [0.99 * 1.02 * 1.01 - 1, 1.01 * 0.98 * 0.99 - 1]
+    )
+    expected_volatility = stdev([-0.01, 0.02, 0.01]) * math.sqrt(252)
+    assert result["sharpe_ratio"].tolist() == pytest.approx(
+        [
+            (1.68 - 0.02) / expected_volatility,
+            (-1.68 - 0.02) / expected_volatility,
+        ]
+    )
+    assert result["win_ratio"].tolist() == pytest.approx([2 / 3, 1 / 3])
+    assert "volatility" not in result.columns
+    assert result.attrs["attempted"] == 3
+    assert result.attrs["succeeded"] == 2
+    assert result.attrs["failed"] == 1
+    assert result.attrs["failures"][0]["params"] == invalid[0]
+
+    backtester.save_backtest_results(result, "Controlled", str(tmp_path))
+    exported = pd.read_csv(tmp_path / "EXAMPLE_Controlled_backtest.csv")
+    pd.testing.assert_frame_equal(exported, result.reset_index(drop=True))
+    snapshot = backtester.save_data_snapshot(str(tmp_path))
+    metadata = json.loads(Path(snapshot["metadata_path"]).read_text())
+    assert metadata["runs"][-1]["outcome"] == result.attrs
+
+
+def test_unselected_optional_metric_name_remains_a_valid_parameter(
+    backtester: Backtester,
+) -> None:
+    """Reserve actual calculated metrics without banning inactive names."""
+    backtester.analyzer.optional_metrics = []
+    result = backtester.run_backtest(
+        ParameterizedControlledStrategy, [{"win_ratio": 123.0}]
+    )
+
+    assert result.columns.is_unique
+    assert result.attrs["failed"] == 0
+    assert result["win_ratio"].tolist() == [123.0]
+    assert result["total_return"].iloc[0] == pytest.approx(
+        0.99 * 1.02 * 1.01 - 1
+    )
 
 
 def test_grid_ranks_known_portfolios_and_keeps_parameters(

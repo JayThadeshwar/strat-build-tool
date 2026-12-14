@@ -74,6 +74,13 @@ complete for exit 0. Tests exercise partial and complete failures, export errors
 and the real script entry point without network calls. Successful subsets remain
 available, and snapshot export runs exactly once after both grids.
 
+[BUG-0002](../docs/bugs/BUG-0002-parameter-metric-collision.md) regressions reject
+parameters that collide with any calculated metric, including volatility and
+requested optional metrics. All-failed and mixed grids verify failure counts,
+unique columns, independently calculated returns/ranking, CSV exports, and
+snapshot failure metadata. A rejected first entry must not hide valid parameter
+columns. Unrequested optional metric names remain usable as custom parameters.
+
 Cache tests use explicit fake prices to verify one acquisition across multiple
 grids, fresh copies per strategy, cached failures, explicit refresh/key changes,
 and metadata matching the saved CSV's SHA-256. Loader tests assert adjusted-price

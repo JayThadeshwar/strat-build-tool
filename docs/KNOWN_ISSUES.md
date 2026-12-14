@@ -5,8 +5,17 @@ inspection unless explicitly stated otherwise. Corrected accounting defects
 have deterministic regression coverage described in [test goals](../tests/README.md).
 Feature requests live in the [roadmap](ROADMAP.md) and GitHub issues.
 
+Significant verified defects are tracked individually in the
+[bug-report index](bugs/README.md), which also defines triage and review rules.
+This overview retains unverified concerns and intentional limitations; those
+are not automatically confirmed bugs. Detailed report status and evidence live
+in the linked files.
+
 ## Corrected accounting defects
 
+- **Unsigned signal exit costs:** [BUG-0001](bugs/BUG-0001-unsigned-signal-costs.md)
+  records the resolved unsigned-subtraction regression and four tests covering
+  both exposure modes at full and half allocation.
 - **Consistent allocation:** the default proportional mode sets a constant
   fraction of equity; optional fixed cash mode applies a constant cash stake.
   Execution includes proportional costs and analysis consumes actual returns
@@ -67,6 +76,11 @@ unit-signal changes.
 
 ## Corrected run reporting and reproducibility issues
 
+- **Parameter/metric collisions:**
+  [BUG-0002](bugs/BUG-0002-parameter-metric-collision.md) records the fix and
+  regression evidence for custom parameters overwriting measured performance.
+  Colliding configurations now fail explicitly; valid runs retain their metrics
+  and parameter columns, including when the first configuration is rejected.
 - **Failure status:** the CLI now exits 1 for partial/all-failed grids and
   export/report errors, rather than returning apparent success. It displays
   success/attempt counts and failure details while preserving useful partial
@@ -97,9 +111,9 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.
-- Result parameter columns come from the first grid entry, and parameter values
-  are merged into metrics without collision checks. Test heterogeneous grids
-  and metric-name collisions before defining a stricter grid contract.
+- Result parameter columns come from the first successful entry. Consistent keys are
+  the documented grid convention; broader heterogeneous-grid support needs an
+  explicit contract and tests.
 - The analyzer returns `volatility`, but `run_backtest()` omits it from its
   returned table. The CLI now displays the actual grid parameter keys and
   preserves fractional/text values, but summary output still has a fixed
@@ -136,6 +150,7 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 ## Updating this document
 
 For each fix, add a reproducing test where appropriate, link its issue or PR,
-and remove or revise the corresponding finding. Keep unverified concerns
+and revise the corresponding finding. Update significant defects in their
+individual reports and index, retaining resolved history. Keep unverified concerns
 labeled as such. Consult [architecture](ARCHITECTURE.md) for current behavior
 and [contributing](../CONTRIBUTING.md) for the agreed development standards.
