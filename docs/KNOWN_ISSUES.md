@@ -137,8 +137,12 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   `poetry install --no-root` is the current documented path. Test wheel/sdist
   contents and imports from outside the checkout before publishing a library.
 - Poetry now includes Ruff and pytest in its development group, with deterministic
-  regression tests, including fixes for the formerly expected failures. CI, a
-  unified check command, and strict type checking remain follow-ups.
+  regression tests, including fixes for the formerly expected failures.
+  [WORKFLOW.md](WORKFLOW.md) additionally requires Black compatibility, strict
+  Pylint scores above 9.5 in both runtime/full Python scopes, and a fresh read-only
+  Codex review. Black/Pylint are not declared in Poetry yet; the workflow gives
+  a pinned isolated bootstrap. Adding them to the manifest/lockfile, CI, a unified
+  check command, and strict type checking remain follow-ups.
 - Some optional arguments have annotations that omit `None`, and not all public
   interfaces have complete annotations. Address these with the future typing
   baseline rather than incidental API changes.

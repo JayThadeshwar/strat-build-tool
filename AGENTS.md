@@ -4,6 +4,29 @@ This project is evolving into a reusable Python backtesting library. Users bring
 their own data and strategies; the framework provides simulation and analysis.
 Production trading is a future direction, not a current capability.
 
+## Mandatory task workflow
+
+Follow [WORKFLOW.md](docs/WORKFLOW.md) for every implementation task:
+
+1. Start each independent task in a fresh session without previous-task
+   conversation. Read the current user request or task Markdown and repository
+   instructions. Report session-reset limitations honestly; do not restart in a
+   loop. Follow-ups within the same task may keep the session and branch.
+2. Create a new `<type>-<kebab-case-description>` branch from the refreshed
+   default branch, preserving unrelated work. Use dashes, not slashes.
+3. Reuse a suitable current plan. Write a plan only for a large task; simple
+   changes do not need one. Use test-driven development for behavior changes.
+4. Complete the workflow checks: Poetry/Ruff/pytest, Black compatibility, and
+   Pylint scores strictly above 9.5 for both runtime and all Python files, with
+   identical options and no error/fatal diagnostics. Do not weaken the gate.
+5. Run a fresh ephemeral `codex exec` read-only review of the final changes.
+   Address findings, repeat affected checks and review, then commit and push
+   only when the checklist passes and the task permits it. Never force-push.
+
+Read-only reviews do not create branches or launch another review. Tool or auth
+failures block the gate; finish reviewable local work and report the blocker.
+The workflow gives exact scopes, bootstrap requirements, and review commands.
+
 ## Read first
 
 - [README](README.md): setup, examples, and current capabilities.
@@ -49,11 +72,14 @@ writes results plus snapshot CSV/JSON; it is an integration example, not a
 default test command. Exit 0 requires every requested run and export to succeed;
 partial failure exits 1 and invalid arguments exit 2.
 
-Poetry manages dependencies; Ruff and pytest are configured in `pyproject.toml`.
+These are the configured checks, not the complete pre-push gate. See
+[workflow validation](docs/WORKFLOW.md#validation) for Black/Pylint provisioning
+and the independent review. Poetry manages dependencies; Ruff and pytest are
+configured in `pyproject.toml`.
 Read [test goals](tests/README.md) before extending the deterministic suite.
 If a documented defect requires a strict expected-failure test, report it
-separately from passes and remove its marker alongside the verified fix. Python `>=3.9` is
-the declared requirement; dependency compatibility needs verification before
+separately from passes and remove its marker alongside the verified fix.
+Python `>=3.9` is the declared requirement; verify dependency compatibility before
 claiming a supported version matrix. Do not raise the minimum incidentally.
 
 ## Change rules
@@ -92,8 +118,9 @@ claiming a supported version matrix. Do not raise the minimum incidentally.
 
 Use Google-style naming and public API docstrings, precise parameter and return
 annotations, four-space indentation, and an 80-column formatting target. Follow
-the detailed conventions in [CONTRIBUTING.md](CONTRIBUTING.md). Ruff is the
-chosen formatter; do not introduce Black or Pylint from the reference starter.
+the detailed conventions in [CONTRIBUTING.md](CONTRIBUTING.md). Ruff remains the
+formatter; Black is an additional compatibility check and Pylint a quality gate,
+as specified in [WORKFLOW.md](docs/WORKFLOW.md). Do not migrate tooling.
 
 For behavior changes, use deterministic offline tests with meaningful boundary
 cases. Reproduce a bug with a regression test before fixing it. Mock data-provider
@@ -123,3 +150,13 @@ persist qualifying findings when addressing the review. Never claim a file was
 created in a read-only review. Resolving a report requires a fix reference and
 verification; retain resolved reports. This rule authorizes local documentation,
 not unrelated fixes or automatic publication of GitHub issues.
+
+## Code Review Rules
+
+Read [WORKFLOW.md](docs/WORKFLOW.md) and the current task/plan. Review correctness,
+regressions, public/data/accounting contracts, and evidence for the style and
+quality gates. Inspect the actual full task diff, including relevant untracked
+files. Give concrete, actionable findings with expected and observed behavior.
+The independent reviewer is read-only: do not edit files, create branches,
+launch another review, commit, or push. Hand significant findings back for the
+implementing agent to persist using the bug-report workflow above.

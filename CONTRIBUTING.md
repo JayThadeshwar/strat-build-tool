@@ -5,6 +5,12 @@ Keep current behavior understandable and reproducible while extending it. The
 [roadmap](docs/ROADMAP.md) records future direction; the
 [architecture](docs/ARCHITECTURE.md) describes what exists today.
 
+Agents must follow [AGENTS.md](AGENTS.md) and the
+[development workflow](docs/WORKFLOW.md): a fresh session and branch for each
+independent task, planning only for large tasks, test-driven behavior changes,
+and a fresh read-only second-pass review before commit/push. The workflow is
+the source of truth for gate commands, scopes, bootstrap, and completion rules.
+
 ## Setup and current checks
 
 Install Poetry, then run from the repository root:
@@ -26,7 +32,8 @@ with dependency requirements; do not infer compatibility from the manifest
 alone. The starter's Python 3.12 pin does not change this project's requirement.
 
 Ruff and pytest are configured; CI is still follow-up work. Run the checks below
-for code changes. See [test goals](tests/README.md) for coverage, fixture design,
+and the workflow's Black/Pylint and review gates before committing and pushing.
+See [test goals](tests/README.md) for coverage, fixture design,
 and the strict expected-failure policy. The README also has an offline example.
 
 ## Code conventions
@@ -88,7 +95,10 @@ Use synthetic deterministic price series and pytest fixtures. Mock Yahoo Finance
 calls, use temporary directories for output tests, and make live-data integration
 checks opt-in. Cover relevant boundaries such as warm-up periods, empty data,
 missing prices, zero volatility, and transaction costs. For a bug fix, reproduce
-the failure before changing the implementation. Run focused checks first, then
+the failure before changing the implementation. For every behavior change, write
+the failing test first, verify its intended failure, implement the smallest fix,
+then refactor. Documentation/formatting changes do not need artificial tests.
+Run focused checks first, then
 the full suite and Ruff checks. Use `poetry run pytest -v` to see each goal by
 name or `poetry run pytest tests/test_execution.py` for a focused check.
 
@@ -100,11 +110,22 @@ make an unexpectedly passing known-defect test fail until its marker is removed.
 Only the expected assertion failure is tolerated, not arbitrary exceptions.
 
 Do not weaken checks, remove failing tests, or blanket-ignore warnings. Document
-any narrowly scoped suppression. Strict type checking, a single check command,
+any narrowly scoped suppression. Black checks compatibility at line length 80
+and target `py39`; Ruff remains the formatter. Pylint must score strictly above
+9.5 on both runtime Python and all Python including tests, using identical
+options, with no error/fatal diagnostics. Neither scope nor suppressions may be
+changed just to pass. Black/Pylint require the
+[isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are not yet
+Poetry development dependencies. Strict type checking, a single check command,
 and CI are follow-up proposals; no mypy, Makefile, or CI behavior is implied here.
 
 ## Review and handoff
 
+- Complete the [workflow checklist](docs/WORKFLOW.md#commit-push-and-hand-off),
+  including the fresh ephemeral `codex exec` read-only review of the final diff.
+  Address findings and repeat checks/review after changes. An exit code of zero
+  alone is not evidence of a clean review. Required gate failures block
+  commit/push; report the blocker rather than silently waiving it.
 - Apply the [bug-report workflow](docs/bugs/README.md) to significant defects
   found during implementation or review. Use the [template](docs/bugs/TEMPLATE.md),
   check for duplicates, and update the report and index together. Record findings
@@ -121,7 +142,8 @@ and CI are follow-up proposals; no mypy, Makefile, or CI behavior is implied her
 - Inspect the full diff and untracked files for unrelated edits, generated output,
   or sensitive data. Record checks run and any checks blocked, with reasons.
 
-The supplied Python starter informed these conventions. Its uv, Black, Pylint,
-Python 3.12, and `src/` setup are not adopted. No starter configuration is copied.
+The supplied Python starter informed these conventions. Its uv, Python 3.12,
+and `src/` setup are not adopted. Black and Pylint supplement the existing
+toolchain through the workflow above; no starter configuration is copied.
 The available `skill-creator` skill may later package a repeated strategy-validation
 workflow; repository instructions and deterministic tests are the starting point.
