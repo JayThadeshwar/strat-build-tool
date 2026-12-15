@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0022 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -75,18 +75,22 @@ signature unchanged. Do not broaden comparisons with a funding tolerance.
 
 ## Resolution and verification
 
-- Fix reference: Local Task5A changes to `StopLifecycle.submit` and its callers;
-  controller must add the immutable commit reference before marking resolved.
-- Regression test: The named test above is present in the uncommitted worktree;
-  publication remains pending.
+- Fix reference: Published, verified Task5A commit
+  `1595c053cb869a28b78a0dc1f2d2b6fbb46387d1`, changing
+  `StopLifecycle.submit` and its callers to use the exact close.
+- Regression test: The named test above is included in that published commit.
 - Checks performed: Same lifecycle command after the fix: **68 passed**;
-  `poetry run pytest -q`: **801 passed**. Controller-owned full
-  quality/review/publication remain pending.
+  `poetry run pytest -q`: **801 passed**. The owner's 2026-12-15 clarification
+  confirms verified publication of that fix; this report does not claim a new
+  independent repetition of its historical controller gates.
 - Remaining limitations: Native stop triggers/fills belong to Task5B.
-- Availability: Local worktree only; no commit, push, merge or release claimed.
+- Availability: Published Task5A predecessor commit above; no merge or release
+  claimed. Native execution is separate Task5B work.
 
 ## History
 
 - 2026-12-15: Reproduced during Task5A self-review, fixed locally with an exact
   observed-price input, verified the regression, and retained in-progress status
   until controller publication supplies an immutable fix reference.
+- 2026-12-15: Marked resolved using the owner-confirmed verified published
+  Task5A commit and its existing regression/801-test evidence.

@@ -787,32 +787,44 @@ def test_later_invalid_bar_retains_explicit_rejection_and_pending_target() -> (
 
 @pytest.mark.parametrize("command", ["absolute", "relative", "cancel"])
 @pytest.mark.parametrize("combined", [False, True])
-def test_native_commands_reject_at_engine_boundary_with_linked_audit(
+def test_native_commands_execute_with_linked_audit(
     command: str, combined: bool
 ) -> None:
-    """Task5A must never silently run an unprotected native-stop instruction."""
+    """Task5B replaces the temporary rejection with audited native actions."""
     stop = {
         "absolute": AbsoluteStop(95),
         "relative": EntryRelativeStop(0.05),
         "cancel": CancelStop(),
     }[command]
     decision = StrategyDecision(CashTarget(500) if combined else None, stop)
-    engine = EventEngine(EventConfig())
-    strategy = ScriptedStrategy(decisions=(decision,))
-    with pytest.raises(NotImplementedError, match="native stop execution"):
-        engine.run(strategy, normalized([100, 105]))
-    assert not any(r.fill for r in engine.journal)
-    rejected = engine.journal[-1]
-    assert rejected.kind is RecordKind.REJECTION
-    assert rejected.location.phase is ExecutionPhase.CLOSE
-    origin = engine.journal[rejected.location.parent_id - 1]
+    config = EventConfig(transaction_cost_bps=0)
+    engine = EventEngine(config)
+    strategy = ScriptedStrategy(
+        config, (StrategyDecision(CashTarget(500)), decision)
+    )
+    data = normalized([100] * 3).assign(high=100, low=100)
+    portfolio = engine.run(strategy, data)
+    assert portfolio["quantity"].tolist() == [0, 5, 5]
+    assert [r.fill.quantity for r in engine.journal if r.fill] == [5]
+    created = [r for r in engine.journal if r.location.reason == "stop created"]
+    assert len(created) == 1
+    assert created[0].location.phase is ExecutionPhase.CLOSE
+    origin = engine.journal[created[0].location.parent_id - 1]
     assert origin.kind is RecordKind.DECISION
     assert origin.decision == decision
-    assert rejected.context_after.pending_target is None
+    context = engine.journal[-1].context_after
+    assert context.pending_target is None
+    assert context.pending_stop is None
+    assert (
+        context.active_stop is None
+        if command == "cancel"
+        else context.active_stop.price == 95
+    )
+    assert not any(r.kind is RecordKind.REJECTION for r in engine.journal)
 
 
 def test_native_rejection_isolated_from_target_only_grid_attempts() -> None:
-    """Failed native commands retain evidence and cannot leak into other runs."""
+    """Missing protected OHLC fails without leaking into target-only attempts."""
     prices = normalized([100] * 200).reset_index()
     runner = Backtester(
         price_data=prices, initial_cash=1000, stake=0, commission=0
@@ -830,7 +842,8 @@ def test_native_rejection_isolated_from_target_only_grid_attempts() -> None:
         execution_mode=ExecutionMode.ON_BAR,
     )
     assert result.attrs["failed"] == result.attrs["succeeded"] == 1
-    assert result.attrs["failures"][0]["error_type"] == "NotImplementedError"
+    assert result.attrs["failures"][0]["error_type"] == "ValueError"
+    assert "OHLC" in result.attrs["failures"][0]["error"]
     assert runner.run_portfolios[0] is None
     assert runner.run_portfolios[1]["quantity"].tolist() == [0] + [5] * 199
     assert runner.run_journals[0][-1].kind is RecordKind.REJECTION

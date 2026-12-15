@@ -116,19 +116,25 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   execution, and generic dtype-restoring CSV readers remain outside this API.
 - ON_BAR now dispatches completed-bar targets to the next open, with fee-aware
   sizing, immutable state/journals and per-run portfolios. Typed stop commands,
-  activation/rebase policies and a ledger-backed immutable lifecycle now exist.
-  Native triggering/fills remain Task5B: the engine explicitly rejects all stop
-  commands with linked audit evidence, including cancellation. The internal
-  no-op hooks are still tested with fake exits. Take profit, trailing, intrabar
-  path inference and sensitivity assessment remain future work. There
+  activation/rebase policies and a ledger-backed immutable lifecycle execute
+  native fixed stops for the entire net position. Protected bars require complete,
+  consistent OHLC; unprotected bars keep their open/close-only contract. Real-stop
+  acceptance cases supplement the unchanged fake-hook tests. Take profit, trailing,
+  intrabar path inference and sensitivity assessment remain future work. There
   is no margin, borrowing, slippage, liquidity, partial fill, multiasset or FX
   model. End holdings stay marked, not liquidated. External features may still
   contain future information; callbacks are not an execution sandbox.
+- [BUG-0023](bugs/BUG-0023-stop-rejection-origin.md) records a Task5B integration
+  defect where rejections pointed to unrelated target/stop decisions. The fix
+  preserves lifecycle rejections and records target and stop-exit funding/fill
+  failures with the failed operation's decision. It is resolved in published
+  commit `b05bcec929086da0c71571341f1ac9bd852f4bd2`, with 905 passing tests,
+  independent review approval and successful remote CI; PR #24 is not yet merged.
 - [BUG-0022](bugs/BUG-0022-stop-replacement-close-roundoff.md) records a Task5A
   self-review defect: a rounded reconstructed close could reject valid replacement
-  equality. The local lifecycle fix uses the exact observed close; its regression
-  passes. Status remains in-progress until controller verification/publication
-  supplies an immutable fix reference.
+  equality. The lifecycle fix uses the exact observed close and is resolved in
+  verified published Task5A commit `1595c053cb869a28b78a0dc1f2d2b6fbb46387d1`,
+  with its replacement-equality regression and 801-test verification.
 - Event input adds finite positive open/close and unique increasing normalized
   timestamps. High/low/volume remain optional; the shared 200-row minimum is
   unchanged. No automatic calendar/frequency inference is provided.

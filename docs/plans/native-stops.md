@@ -241,3 +241,116 @@ original trading_ledger import path to avoid a circular dependency.
 Issue #6 was rechecked through the GitHub connector (reauthentication required)
 and public URL fetch (inaccessible). No current remote issue contents were
 obtained; the owner-approved local plan remains the explicit specification.
+
+## Task5B implementation record (local, 2026-12-15)
+
+The canonical plan and acceptance matrix were reused. Native trigger pricing now
+runs through the existing opening/intrabar hooks. EventEngine delegates scheduling,
+submission guards and fill-driven transitions to StopLifecycle; FillLedger still
+owns all quantities, weighted entry, settlement and fees. A relative long entry
+at 105 with a 5% stop now exits an entry-bar touch at 99.75 under AFTER_FILL, while
+NEXT_BAR first activates at the following open. Invalid immediate absolute
+entries fail before fills; valid replacement gaps activate and exit at open.
+
+The deterministic native suites cover every matrix row, including both directions,
+activation/rebase/conflict policies, explicit and automatic additions/reductions,
+stop-only actions, new-side reversal attachments, genuine funding deficits,
+protected-bar OHLC rejection before fills, final pending/scheduled context,
+frozen past observations, and public grid/snapshot/frequency/failure isolation.
+The temporary Task5A boundary-rejection tests now assert implemented native
+behavior; target-only and fake-hook regression assertions are unchanged.
+
+TDD evidence:
+
+- `poetry run pytest tests/test_native_stops.py -q --tb=short` initially reported
+  **20 failures**, all reaching the Task5A NotImplementedError boundary. After
+  integration those 20 cases and the lifecycle/fake-hook suites passed 94 tests.
+- Further native cases exposed **8 protected-OHLC validation failures** and
+  **4 final-stop reporting failures** before those behaviors were implemented.
+  The combined native/lifecycle/fake suites then passed 123 tests.
+- Two later replacement-rejection cases exposed the duplicate wrong-parent audit
+  recorded in [BUG-0023](../bugs/BUG-0023-stop-rejection-origin.md). After preserving
+  the lifecycle rejection, all 67 then-current native tests passed.
+- The seven-file execution/API/ledger suite passed 408 tests. Full
+  `poetry run pytest -q --tb=short` then passed 885 tests. Four additional automatic
+  reduction cases and stronger independent annualization/rejection assertions
+  subsequently passed in the final 88-case native/grid suite. A final full
+  `poetry run pytest -q --tb=short` run passed **889 tests**.
+- Changed-file Ruff and Black checks were run; one formatter disagreement in
+  a nested test expression was resolved with a literal expectation table. Final
+  changed-file Ruff lint/format, Black compatibility and Git whitespace checks
+  passed. The controller owns the final full quality gates and independent review.
+
+Utility searches found existing target sizing, funding/settlement, lifecycle,
+bar scalar validation, journal and metadata owners. All are reused. The only new
+validation helper checks required protected-bar OHLC relationships in the execution
+domain; neither lazy bars nor legacy frame validation previously owned that
+conditional requirement. Test setup reuses ScriptedStrategy; expected numerical
+outcomes use literals and independent arithmetic, never production sizing helpers.
+No dependency, accounting-owner, snapshot-export or controller tooling changes.
+
+Issue #6 recheck could not retrieve remote content: the GitHub connector requires
+reauthentication and the public issue URL was inaccessible. The owner-approved
+local plan remains the implementation specification. This is local work only;
+no independent review, commit, push, merge, Task6 completion or robustness
+assessment is claimed by this record.
+
+### Task5B review follow-up: rejection provenance
+
+The independent review finding
+`event_execution.py:EventEngine.run:rejection-origin` reproduced a target
+funding rejection linked to an unrelated active stop's decision. The existing
+plan's audit and failed-run evidence requirements cover this fix; no scope
+amendment is needed. [BUG-0023](../bugs/BUG-0023-stop-rejection-origin.md) now
+records both the earlier duplicate-rejection defect and this inverse attribution
+failure. `_rebalance` records target sizing/fill failures with the executed
+target's decision through the existing `_record`/FillLedger path; lifecycle
+guards and the outer handler preserve already-recorded rejections.
+
+- Red: `poetry run pytest tests/test_native_stops.py -q --tb=short` reported
+  **4 failed, 79 passed**, reproducing incorrect parent decisions for long/short
+  targets under both conflict policies. Separate stop-exit origin cases passed.
+- Green: the same command passed **83 tests** after the fix.
+- Full regression: `poetry run pytest -q --tb=short` passed **895 tests**.
+- After Ruff formatting, the seven-file native/grid/lifecycle/event/fake-hook/
+  ledger suite passed **418 tests**. Changed-file Ruff lint/format and Black
+  compatibility checks passed, as did tracked and untracked task-file whitespace
+  checks. These checks do not substitute for the controller's full quality gate.
+
+The correction changes audit provenance only. Independent literal assertions
+retain the initial fills, cash, equity and fees after funding rejection. No
+funding rule, accounting helper, public API, test assertion or gate was weakened.
+BUG-0023 remains in-progress pending an immutable fix reference. The controller
+owns final quality gates, fresh review, commit and push.
+
+### Task5B second-review follow-up: stop-exit provenance
+
+The same canonical plan and audit requirements cover the authorized BUG-0023
+source repair. The saved second-review evidence was inspected before edits.
+With STOP_FIRST/ON_DECISION, capital 1000, 10000-bps fees and flat OHLC rows
+100/100/130, the failed old-side stop exit now references triggering decision 2
+instead of pending reversal decision 9. `_exit` records the rejection through
+the existing `_record`/FillLedger audit path; `run` preserves it. Accounting,
+funding, lifecycle and prior target-operation provenance remain unchanged.
+
+- Red: `poetry run pytest
+  tests/test_native_stops.py::test_failed_stop_exit_with_pending_reversal_uses_triggering_decision
+  -q --tb=short` failed on `assert 9 == 2`, after literal account assertions
+  passed. The expanded native suite then reported **1 failed, 92 passed**.
+- Green: `poetry run pytest tests/test_native_stops.py -q --tb=short` passed
+  **93 tests** after the source fix. New cases also cover opening replacement
+  gaps, intrabar failures after a target no-op, target-first reversal failures
+  and cancellation before target failure. Both conflict policies and prior
+  long/short target-funding provenance regressions pass.
+- `poetry run pytest -q --tb=short` passed **905 tests**, including the full
+  native acceptance matrix and target-only/fake-hook, ledger, grid, snapshot
+  and frequency regressions. Changed-file Ruff lint/format, Black compatibility
+  and tracked whitespace checks passed.
+
+The failed exit retains cash 1000, -4 units, average entry 100, fees 400 and
+gross realized P&L 0; equity at 130 remains 480. There is no exit fill or 520
+exit-fee debit. No new helper or accounting owner was introduced. BUG-0023 stays
+in-progress pending controller gates, fresh final-diff review and publication.
+BUG-0022 now records the owner-confirmed verified published Task5A fix
+`1595c053cb869a28b78a0dc1f2d2b6fbb46387d1` and its existing 801-test evidence.
+This follow-up does not claim final controller approval, publication or Task6.

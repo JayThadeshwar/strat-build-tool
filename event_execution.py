@@ -14,6 +14,7 @@ from event_strategy import (
     EventDrivenStrategy,
     ExposureTarget,
     RebalancePolicy,
+    StopActivationPolicy,
     StopConflictPolicy,
     StrategyDecision,
     TargetInstruction,
@@ -21,6 +22,7 @@ from event_strategy import (
     TradingState,
 )
 from metric_math import resolve_annualization, validate_portfolio
+from stop_lifecycle import StopLifecycle
 from trading_ledger import (
     AuditLocation,
     AuditRecord,
@@ -99,18 +101,41 @@ def _target_delta(
 
 
 class _ProtectionHooks:
-    """Internal no-op seam, not a native stop API or pricing implementation."""
+    """Native trigger pricing over immutable state; retain the fake-test seam."""
 
     def at_open(self, state: TradingState, price: float) -> bool:
         """Request an opening exit using opening information only."""
-        return False
+        stop = state.context.active_stop
+        return stop is not None and stop.side * (price - stop.price) <= 0
 
     def within_bar(self, state: TradingState, bar: OHLCVBar) -> Optional[float]:
-        """Return an explicit exit price, or None; default has no protection."""
-        return None
+        """Price an exact touch at the stop, after opening gap checks."""
+        stop = state.context.active_stop
+        if stop is None:
+            return None
+        extreme = bar.low if stop.side == 1 else bar.high
+        return stop.price if stop.side * (extreme - stop.price) <= 0 else None
 
     def invalidate(self) -> None:
-        """Discard protection belonging to holdings that closed or reversed."""
+        """Lifecycle owns native invalidation; fake collaborators may override."""
+
+
+def _validate_protected_bar(bar: OHLCVBar) -> None:
+    """Require a complete consistent range only when native protection uses it.
+
+    Lazy bar conversion already validates scalar types and the close. Keep
+    range relationships here, outside the unprotected/vectorized contract.
+    """
+    prices = (bar.open, bar.high, bar.low, bar.close)
+    if any(p is None or not isfinite(p) or p <= 0 for p in prices) or not (
+        bar.low
+        <= min(bar.open, bar.close)
+        <= max(bar.open, bar.close)
+        <= bar.high
+    ):
+        raise ValueError(
+            "Native protected bar requires consistent positive OHLC"
+        )
 
 
 class EventEngine:
@@ -118,7 +143,8 @@ class EventEngine:
 
     This low-level engine consumes normalized frames, including short test
     frames. Backtester retains the shared loader's 200-row minimum.
-    No native stops, slippage, borrowing or terminal liquidation are provided.
+    Native fixed stops protect net holdings; no slippage, borrowing or terminal
+    liquidation is provided.
     """
 
     def __init__(
@@ -129,6 +155,7 @@ class EventEngine:
     ) -> None:
         self._config = config
         self._ledger = FillLedger(config, instrument)
+        self._stops = StopLifecycle(self._ledger)
         self._metadata = metadata if metadata is not None else DataMetadata()
         self._protection = _ProtectionHooks()
         self._started = False
@@ -167,14 +194,43 @@ class EventEngine:
     def _exit(
         self, state: TradingState, price: float, phase: ExecutionPhase
     ) -> None:
-        self._ledger.fill(
-            -state.quantity,
-            price,
-            timestamp=state.timestamp,
-            phase=phase,
-            reason="protection exit",
-        )
-        self._invalidate(state, phase)
+        stop = state.context.active_stop
+        trigger_id = None
+        if stop is not None:
+            trigger = self._ledger.record(
+                RecordKind.ACTION,
+                AuditLocation(
+                    state.timestamp, phase, "stop triggered", stop.stop_id
+                ),
+            )
+            trigger_id = trigger.record_id
+        try:
+            records = self._ledger.fill(
+                -state.quantity,
+                price,
+                timestamp=state.timestamp,
+                phase=phase,
+                reason="protection exit",
+                parent_id=trigger_id,
+            )
+        except Exception as error:
+            if stop is not None:
+                # The triggered stop owns this failed exit, even when a
+                # pending reversal carries different new-side protection.
+                self._record(
+                    state,
+                    phase,
+                    str(error) or type(error).__name__,
+                    kind=RecordKind.REJECTION,
+                    parent_id=stop.decision_id,
+                )
+            raise
+        self._stops.after_fill(records)
+        if stop is not None or self._ledger.context.pending_stop is not None:
+            self._stops.cancel(
+                state.timestamp, phase=phase, parent_id=trigger_id
+            )
+        self._invalidate(self._ledger.snapshot(state.timestamp, price), phase)
         self._record(
             state,
             phase,
@@ -213,17 +269,32 @@ class EventEngine:
         # Remember the achieved account rather than rounding small real trades
         # away or resolving the fee equation against its own floating residue.
         key = (instruction.target, price, state.quantity, state.cash)
-        delta = (
-            0.0
-            if key == self._last_rebalance
-            else _target_delta(
-                state,
-                instruction.target,
-                price,
-                self._config.transaction_cost_bps / 10000,
+        try:
+            delta = (
+                0.0
+                if key == self._last_rebalance
+                else _target_delta(
+                    state,
+                    instruction.target,
+                    price,
+                    self._config.transaction_cost_bps / 10000,
+                )
             )
-        )
-        self._ledger.fill(delta, price, timestamp=state.timestamp)
+            self._stops.validate_entry(state, delta, price)
+            records = self._ledger.fill(delta, price, timestamp=state.timestamp)
+        except Exception as error:
+            # Entry guards already identify their stop decision. Other sizing
+            # or fill failures belong to this target, even with an active stop.
+            if self.journal[-1].kind is not RecordKind.REJECTION:
+                self._record(
+                    state,
+                    ExecutionPhase.OPENING,
+                    str(error) or type(error).__name__,
+                    kind=RecordKind.REJECTION,
+                    parent_id=instruction.decision_id,
+                )
+            raise
+        self._stops.after_fill(records)
         after = self._ledger.snapshot(state.timestamp, price)
         self._last_rebalance = (
             instruction.target,
@@ -236,6 +307,14 @@ class EventEngine:
 
     def _opening(self, bar: OHLCVBar) -> None:
         state = self._ledger.snapshot(bar.timestamp, bar.open)
+        self._stops.at_open(state)
+        state = self._ledger.snapshot(bar.timestamp, bar.open)
+        if state.context.active_stop is not None or (
+            state.context.pending_stop is not None
+            and self._config.stop_activation_policy
+            is StopActivationPolicy.AFTER_FILL
+        ):
+            _validate_protected_bar(bar)
         policy = self._config.stop_conflict_policy
         self._record(
             state, ExecutionPhase.OPENING, f"opening policy: {policy.value}"
@@ -245,6 +324,14 @@ class EventEngine:
                 self._exit(state, bar.open, ExecutionPhase.OPENING)
                 return
             self._rebalance(state, bar.open)
+            state = self._ledger.snapshot(bar.timestamp, bar.open)
+            # A rebase/new attachment can cross the open after its fill. It
+            # must exit here, not at a fictitious favorable intrabar price.
+            if (
+                state.context.active_stop is not None
+                and self._protection.at_open(state, bar.open)
+            ):
+                self._exit(state, bar.open, ExecutionPhase.OPENING)
         else:
             self._rebalance(state, bar.open)
             state = self._ledger.snapshot(bar.timestamp, bar.open)
@@ -252,7 +339,10 @@ class EventEngine:
                 self._exit(state, bar.open, ExecutionPhase.OPENING)
 
     def _queue(
-        self, state: TradingState, decision: Optional[StrategyDecision]
+        self,
+        state: TradingState,
+        decision: Optional[StrategyDecision],
+        close_price: float,
     ) -> None:
         if decision is None:
             return
@@ -265,16 +355,15 @@ class EventEngine:
             ),
             decision=decision,
         )
-        if decision.stop is not None:
-            raise NotImplementedError(
-                "native stop execution is unavailable until Task5B"
-            )
+        self._stops.submit(state, record.record_id, close_price=close_price)
+        if decision.target is None:
+            return
         self._record(
             state,
             ExecutionPhase.CLOSE,
             "queue target for next open",
             context=replace(
-                state.context,
+                self._ledger.context,
                 pending_target=TargetInstruction(
                     record.record_id, decision.target
                 ),
@@ -333,9 +422,6 @@ class EventEngine:
                 phase = ExecutionPhase.INTRABAR
                 state = self._ledger.snapshot(bar.timestamp, bar.open)
                 if state.quantity:
-                    # The default seam returns None; internal collaborators
-                    # can return a price (verified by protection-order tests).
-                    # pylint: disable-next=assignment-from-none
                     exit_price = self._protection.within_bar(state, bar)
                     if exit_price is not None:
                         self._exit(state, exit_price, phase)
@@ -357,14 +443,26 @@ class EventEngine:
                     }
                 )
                 previous_equity = state.equity
-                self._queue(state, strategy.on_bar(bar, state))
+                self._queue(state, strategy.on_bar(bar, state), bar.close)
             except Exception as error:
                 records = self.journal
+                if (
+                    records
+                    and records[-1].kind is RecordKind.REJECTION
+                    and records[-1].location.timestamp == timestamp
+                    and records[-1].location.phase is phase
+                ):
+                    # Operation guards already recorded the precise origin.
+                    # Do not replace it using unrelated instruction context.
+                    raise
                 context = (
                     records[-1].context_after if records else TradingContext()
                 )
                 instruction = context.pending_target or context.active_target
                 parent_id = instruction.decision_id if instruction else None
+                stop = context.pending_stop or context.active_stop
+                if stop is not None:
+                    parent_id = stop.decision_id
                 if (
                     records
                     and records[-1].kind is RecordKind.DECISION
@@ -390,6 +488,15 @@ class EventEngine:
                 kind=RecordKind.UNFILLED,
                 parent_id=state.context.pending_target.decision_id,
             )
+        for stop in (state.context.pending_stop, state.context.scheduled_stop):
+            if stop is not None:
+                self._record(
+                    state,
+                    ExecutionPhase.FINAL,
+                    "no next open: final stop action unexecuted",
+                    kind=RecordKind.UNFILLED,
+                    parent_id=stop.decision_id,
+                )
         portfolio = pd.DataFrame(rows, index=owned.index)
         portfolio.attrs.update(
             execution_mode="on_bar",
