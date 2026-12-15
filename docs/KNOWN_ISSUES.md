@@ -138,8 +138,9 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   target sizing and flat ledger settlement; fees and actual notionals remain
   unchanged (see BUG-0021 for ordinary and tiny-account regressions).
   Both reports link fix commit `6c1568d` and passing controller/review evidence.
-  These fixes are published on `feat-event-execution-loop`, not yet merged or
-  released; remote CI was not verified.
+  These fixes are merged into main at `c4e25d2` (PR #21), with passing
+  [post-merge CI](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393).
+  This establishes merged availability, not a packaged release.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.
@@ -175,12 +176,14 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   Contributors and [CI](../.github/workflows/quality.yml) use the unchanged
   `poetry run python -m scripts.quality` gate, including both strict Pylint scopes.
   [WORKFLOW.md](WORKFLOW.md) retains the separate read-only Codex review for
-  substantive changes and its small-change exception. Remote CI results have
-  not yet been observed. The lockfile was resolved with Poetry 2.1.3, and the
+  substantive changes and its small-change exception.
+  [Post-merge CI for main at c4e25d2](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393)
+  passed. The lockfile was resolved with Poetry 2.1.3, and the
   operator completed `poetry install --no-root --with dev` with network access.
   Local version checks confirm Black 26.12.0 and Pylint 4.2.0 run on Python
-  3.11.4; `poetry check --lock` passes. Complete quality checks and independent
-  review remain for the controller. Strict type checking is separate future work.
+  3.11.4; `poetry check --lock` passes. The merged event implementation passed
+  the full local gate (715 tests) and independent review before publication.
+  Strict type checking is separate future work.
 - The [local Ralph controller](RALPH.md) depends on installed/authenticated Codex,
   Git remote access, and the development tools. Offline process tests do not
   establish live model or remote-push success. It prepares a copy-ready PR

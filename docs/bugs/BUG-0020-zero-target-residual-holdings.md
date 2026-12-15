@@ -86,9 +86,9 @@ small genuinely nonzero targets and ledger fill semantics unchanged.
   diagnostics. Fresh independent full-task review approved without findings.
 - Remaining limitations: Protection is an internal fake-tested seam, not native
   stop submission or pricing. Existing research-model exclusions remain.
-- Availability: Committed and pushed on `feat-event-execution-loop`; resolved
-  on the named revision. Task3 is not merged or released; remote CI was not
-  verified.
+- Availability: Merged into main at `c4e25d2` through PR #21, including the
+  resolution documentation. [Post-merge CI](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393)
+  passed. This does not claim a packaged release.
 
 ## History
 

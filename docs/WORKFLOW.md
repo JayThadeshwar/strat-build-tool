@@ -6,7 +6,11 @@ user instructions control scope: local-only, review-only, or no-push requests
 override the normal commit/push sequence.
 
 [Ralph](RALPH.md) can run an approved local Markdown task queue through this
-workflow. It owns validation and publication, uses fresh ephemeral agents, and
+workflow only when the user explicitly requests a Ralph run. Task, plan or
+queue approval alone does not authorize launching the controller. Otherwise,
+perform the work directly under this workflow. User instructions to continue
+in the current session or branch override the corresponding defaults below.
+Ralph owns validation and publication, uses fresh ephemeral agents, and
 applies bounded attempts, time, and scope amendments. Its operator guide and
 [task template](tasks/TEMPLATE.md) define queue usage without changing this
 policy. Ralph reviews every queued task; the small-change exception below still

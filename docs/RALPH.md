@@ -1,6 +1,9 @@
 # Running an approved local task queue
 
 Ralph is a manually started local controller for Codex CLI development tasks.
+Start it only when the user explicitly requests a Ralph run. Approval of a
+task, plan or queue alone is insufficient; otherwise work directly under
+[WORKFLOW.md](WORKFLOW.md).
 It runs approved Markdown tasks sequentially in the user's selected order,
 creates a separate branch and worktree for each, and launches a fresh ephemeral
 agent for every implementation iteration. It owns checks, review, commit, push,

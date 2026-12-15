@@ -22,7 +22,7 @@ this table records context rather than promising delivery dates or priority.
 | [#3: Visualizer](https://github.com/JayThadeshwar/strat-build-tool/issues/3) | Plotly equity curves, benchmark comparisons, signal markers, drawdown/returns views, and exports. | Plotly is declared and per-run portfolio copies are available, but no visualizer exists. Static export requirements still need validation. |
 | [#4: Parallel processing](https://github.com/JayThadeshwar/strat-build-tool/issues/4) | Configurable workers/backends, progress feedback, reproducibility, and sequential parity. | Parameter grids currently run sequentially and reuse one price snapshot per backtester request. |
 | [#5: Walk-forward optimization](https://github.com/JayThadeshwar/strat-build-tool/issues/5) | Train/test windows, out-of-sample evaluation, period metrics, parameter stability, and plots. | Optimization currently ranks configurations on the same full dataset used for evaluation. |
-| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | ON_BAR dispatch, next-open signed targets, fee-aware sizing, immutable state/audit journals and owned per-run portfolios implement Tasks 1–3 of the [approved plan](plans/event-driven-execution.md). Native stops, the worked strategy and robustness tools remain future work; issue #6 is not fully resolved. |
+| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | Tasks 1–4 are complete, including basic per-fill fees, cash/position updates and audit records. Explicit enum routing implements the revised Task 7 goal. See the [completion record](plans/event-driven-execution.md#completion-record). Native stops, the worked strategy and robustness tools remain future work; issue #6 is not fully resolved. |
 | [#7: Goals and vision](https://github.com/JayThadeshwar/strat-build-tool/issues/7) | Pluggable data and strategies, simulation, metrics, position sizing, risk controls, and market/limit/stop orders. | Single-instrument OHLCV/custom DataFrames and descriptive models work at strategy and grid boundaries; regular non-daily metrics accept explicit annualization factors; richer orders and risk controls remain proposed. |
 
 ## Design constraints for future work
@@ -40,8 +40,9 @@ this table records context rather than promising delivery dates or priority.
   Out-of-sample results are not required to be worse than in-sample results.
   The proposed `Backtester(data, walk_forward=...)` interface is not implemented.
 - **Follow the approved execution contract.** The
-  [event plan](plans/event-driven-execution.md) defines tasks 1–3 and the boundary
-  for later native stop work. OHLC observations alone cannot establish an
+  [event plan](plans/event-driven-execution.md) defines the merged execution
+  contract, records Task 4 completion and bounds later native stop work.
+  OHLC observations alone cannot establish an
   intrabar path. The delivered internal no-op hooks do not implement native
   stop fills.
 - **Retain underlying results for visualization.** Chart integration needs
@@ -65,9 +66,10 @@ coverage for corrected defects. The shared quality script and local
 [task controller](RALPH.md) automate the current workflow. The
 [quality pilot](tasks/quality-gate-pilot.md) adds Poetry pins for Black and
 Pylint and a [CI workflow](../.github/workflows/quality.yml) invoking the same
-contributor command, `poetry run python -m scripts.quality`. Remote CI success
-has not yet been observed; distribution and strict type checks remain separate
-follow-ups.
+contributor command, `poetry run python -m scripts.quality`.
+[Post-merge CI for main at c4e25d2](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393)
+passed; the same revision also passed the local gate with 715 tests. Distribution
+and strict type checks remain separate follow-ups.
 
 Production work would require its own design and validation effort around
 execution, persistence, failure recovery, monitoring, and operational controls.

@@ -106,9 +106,9 @@ fill quantities, requested notionals, gross P&L and charged fees are unchanged.
   then passed all 224 tests. Full command evidence is in the task handoff.
 - Remaining limitations: Floating-point arithmetic remains in use. The funding
   comparison never changes the requested notional or charges extra fees.
-- Availability: Committed and pushed on `feat-event-execution-loop`; resolved
-  on the named revision. Task3 is not merged or released; remote CI was not
-  verified.
+- Availability: Merged into main at `c4e25d2` through PR #21, including the
+  resolution documentation. [Post-merge CI](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393)
+  passed. This does not claim a packaged release.
 - Follow-up TDD: The command above initially reported 6 failed, 8 passed:
   four engine cases failed funding and two direct ledger cases failed settlement.
   After the fix it reports 14 passed. The new return assertion's initial

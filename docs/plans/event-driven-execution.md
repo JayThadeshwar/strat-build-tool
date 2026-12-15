@@ -1,9 +1,41 @@
 # Event-driven execution: approved issue #6 tasks 1–3
 
-Status: approved for Ralph implementation on 2026-12-15. This replaces the
-exploratory phased draft. User decisions supersede the issue's pseudocode.
-Only tasks 1–3 are approved here; native stop submission/trigger rules, the
-worked stop strategy and full robustness assessment remain subsequent work.
+Status: Tasks 1–3 are implemented and merged; original Task 4 is also complete,
+as recorded below. The original Ralph implementation was approved on 2026-12-15.
+This replaces the exploratory phased draft. User decisions supersede the issue's
+pseudocode. Native stop submission/trigger rules, the worked stop strategy and
+full robustness assessment remain subsequent work.
+
+## Completion record
+
+Implementation is merged into main at
+[`c4e25d2`](https://github.com/JayThadeshwar/strat-build-tool/commit/c4e25d29d34df5ee7b969cd0d4aac4d26be6ba30).
+Original issue #6 Tasks 1–3 are complete. The owner also confirmed Task 4's
+original basic transaction-cost scope complete: the ledger (`72e6b1c`) and
+event loop (`6c1568d`) already implement it as necessary execution behavior.
+
+Task 4 calculates actual target-to-quantity changes, charges
+`abs(traded quantity) * fill price * transaction_cost_bps / 10000`, updates
+cash/positions, and journals each fill. Entries, exits, reductions, reversals
+and actual rebalancing incur their fees exactly once; no-op fills cost nothing.
+Sizing accounts for fees and rejects genuine funding deficits. The existing
+ledger and execution loop satisfy the original transaction-cost requirements.
+
+Regression evidence includes
+`test_full_fraction_accounts_for_entry_fee_once`,
+`test_percentage_drift_sizes_against_post_fee_equity`, and ledger tests for
+reversal fee allocation and zero-quantity no-ops. At the merged revision, all
+715 tests and the full local quality gate passed; runtime/all-files Pylint
+scored 9.72334004024145 / 9.68659420289855 with zero error/fatal diagnostics.
+[Post-merge CI](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49560409393)
+also passed. Required independent review approved the implementation before
+publication. BUG-0019–0021 are resolved with immutable fix references.
+
+The original Task 7 routing goal is implemented using explicit enums instead of
+auto-detection, as agreed. Tasks 5–6 and robustness assessment remain pending.
+Advanced cost models (fixed/minimum/tiered commissions, spread, slippage,
+liquidity, partial fills, market impact and financing) are separate future scope,
+not unfinished acceptance criteria for Task 4.
 
 ## Delivery and branch stack
 
