@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "event-strategy-interface",
+      "path": "event-strategy-interface.md",
+      "branch": "feat-event-strategy-interface",
+      "depends_on": []
+    },
+    {
+      "id": "event-trading-state",
+      "path": "event-trading-state.md",
+      "branch": "feat-event-trading-state",
+      "depends_on": [
+        "event-strategy-interface"
+      ]
+    },
+    {
+      "id": "event-execution-loop",
+      "path": "event-execution-loop.md",
+      "branch": "feat-event-execution-loop",
+      "depends_on": [
+        "event-trading-state"
+      ]
+    }
+  ]
+}

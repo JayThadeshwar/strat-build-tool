@@ -8,13 +8,14 @@ from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Type
+from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 import pandas as pd
 import yfinance as yf
 
 from base_strategy import TradingConfig, TradingStrategy, resolve_instrument
 from data_models import DataMetadata, Instrument
+from event_strategy import EventDrivenStrategy, ExecutionMode
 from metric_math import resolve_annualization
 from performance import PerformanceAnalyzer
 
@@ -205,15 +206,24 @@ class Backtester:
 
     def run_backtest(
         self,
-        strategy_class: Type[TradingStrategy],
+        strategy_class: Union[Type[TradingStrategy], Type[EventDrivenStrategy]],
         param_grid: List[Dict[str, Any]],
+        *,
+        execution_mode: ExecutionMode = ExecutionMode.VECTORIZED,
     ) -> pd.DataFrame:
         """Run a grid, recording metric-name collisions as failed parameters.
 
         Parameters may not overwrite any calculated metric, including
         volatility and requested optional metrics. Valid runs retain their
         existing column names; parameter columns use the first successful run.
+
+        execution_mode must be an ExecutionMode enum. Omission preserves the
+        vectorized route. Wrong strategy contracts and unavailable ON_BAR
+        execution are recorded for each parameter set before loading data.
+        ON_BAR has no vectorized fallback; event execution arrives in Task 3.
         """
+        if not isinstance(execution_mode, ExecutionMode):
+            raise TypeError("execution_mode must be an ExecutionMode")
         results = []
         parameter_columns = []
         self.last_failures = []
@@ -227,6 +237,7 @@ class Backtester:
                 f"{strategy_class.__module__}.{strategy_class.__qualname__}"
             ),
             "param_grid": deepcopy(param_grid),
+            "execution_mode": execution_mode.value,
             "execution_settings": asdict(self.config),
             "analysis_settings": {
                 "initial_capital": self.analyzer.config.initial_capital,
@@ -241,6 +252,18 @@ class Backtester:
         for params in param_grid:
             # Set up strategy with parameters
             try:
+                if execution_mode is ExecutionMode.ON_BAR:
+                    if not issubclass(strategy_class, EventDrivenStrategy):
+                        raise TypeError(
+                            "ON_BAR requires an EventDrivenStrategy subclass"
+                        )
+                    raise NotImplementedError(
+                        "ON_BAR execution is not implemented until Task 3"
+                    )
+                if not issubclass(strategy_class, TradingStrategy):
+                    raise TypeError(
+                        "VECTORIZED requires a TradingStrategy subclass"
+                    )
                 if request_error is not None:
                     raise ValueError(request_error)
                 strategy = strategy_class(
