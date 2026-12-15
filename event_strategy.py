@@ -7,15 +7,12 @@ from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
 from numbers import Real
-from typing import TYPE_CHECKING, Optional, Union
+from typing import Optional, Tuple, Union
+
+import pandas as pd
 
 from base_strategy import TradingConfig
-from data_models import OHLCVBar
-
-if TYPE_CHECKING:
-
-    class TradingState:
-        """Opaque forward declaration until Task 2 supplies the state model."""
+from data_models import Instrument, OHLCVBar
 
 
 class ExecutionMode(Enum):
@@ -149,6 +146,108 @@ class EventConfig:
                 raise TypeError(f"{name} must be a {enum_class.__name__}")
 
 
+@dataclass(frozen=True)
+class TargetInstruction:
+    """A total-position target linked to its originating journal decision."""
+
+    decision_id: int
+    target: Union[ExposureTarget, CashTarget]
+
+    def __post_init__(self) -> None:
+        if type(self.decision_id) is not int or self.decision_id <= 0:
+            raise ValueError("decision_id must be a positive integer")
+        StrategyDecision(self.target)
+
+
+@dataclass(frozen=True)
+class TradingContext:
+    """Immutable instruction context, without history or native stop payloads.
+
+    Protection IDs describe engine-owned protection context only; they neither
+    submit stops nor specify triggers. The event loop owns context transitions.
+    """
+
+    active_target: Optional[TargetInstruction] = None
+    pending_target: Optional[TargetInstruction] = None
+    protection_ids: Tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for instruction in (self.active_target, self.pending_target):
+            if instruction is not None and not isinstance(
+                instruction, TargetInstruction
+            ):
+                raise TypeError("target context must be TargetInstruction")
+        if isinstance(self.protection_ids, str):
+            raise TypeError("protection_ids must be a sequence of strings")
+        identifiers = tuple(self.protection_ids)
+        if any(not isinstance(item, str) or not item for item in identifiers):
+            raise TypeError("protection_ids must contain nonempty strings")
+        object.__setattr__(self, "protection_ids", identifiers)
+
+
+@dataclass(frozen=True)
+class TradingState:
+    """One marked account delivered with a completed bar, without history.
+
+    Quantity, marked_value and actual_exposure are signed. Price P&L is gross;
+    fees are cumulative account-currency costs, already debited from cash.
+    Context holds active/pending instructions and opaque protection IDs.
+    The engine constructs snapshots; policies do not execute actions here.
+    """
+
+    timestamp: pd.Timestamp
+    instrument: Optional[Instrument]
+    cash: float
+    equity: float
+    quantity: float
+    marked_value: float
+    actual_exposure: float
+    average_entry: Optional[float]
+    gross_realized_pnl: float
+    unrealized_pnl: float
+    fees: float
+    rebalance_policy: RebalancePolicy
+    stop_conflict_policy: StopConflictPolicy
+    context: TradingContext
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.timestamp, pd.Timestamp) or pd.isna(
+            self.timestamp
+        ):
+            raise ValueError("timestamp must be a nonmissing pandas Timestamp")
+        if self.instrument is not None and not isinstance(
+            self.instrument, Instrument
+        ):
+            raise TypeError("instrument must be Instrument or None")
+        if not isinstance(self.context, TradingContext):
+            raise TypeError("context must be TradingContext")
+        for name in (
+            "cash",
+            "equity",
+            "quantity",
+            "marked_value",
+            "actual_exposure",
+            "gross_realized_pnl",
+            "unrealized_pnl",
+            "fees",
+        ):
+            object.__setattr__(
+                self, name, _finite_real(getattr(self, name), name)
+            )
+        if self.average_entry is not None:
+            object.__setattr__(
+                self,
+                "average_entry",
+                _finite_real(self.average_entry, "average_entry"),
+            )
+        for name, enum_class in (
+            ("rebalance_policy", RebalancePolicy),
+            ("stop_conflict_policy", StopConflictPolicy),
+        ):
+            if not isinstance(getattr(self, name), enum_class):
+                raise TypeError(f"{name} must be a {enum_class.__name__}")
+
+
 class EventDrivenStrategy(ABC):
     """Implement only on_bar; no full-frame loader or signal method required."""
 
@@ -165,9 +264,8 @@ class EventDrivenStrategy(ABC):
 
         Args:
             bar: Delivered immutable observation, without future rows.
-            state: Opaque TradingState until Task 2 supplies its frozen model.
-                The name is declared only for type checking in this increment;
-                runtime get_type_hints callers must supply it through localns.
+            state: Immutable marked account and instruction context. The
+                separate engine-owned journal is not copied into callbacks.
 
         Returns:
             A total-position instruction, or None to retain the active target.

@@ -14,8 +14,10 @@ checkout. Production trading is a future direction.
 - Iterate normalized data lazily as immutable OHLCV bars; execution remains
   vectorized.
 - Define independent event strategies with immutable, signed exposure/cash
-  targets and explicit policy enums. These are interfaces only: selecting
+  targets, frozen account snapshots, and explicit policy enums. Selecting
   `ExecutionMode.ON_BAR` records unsupported-execution failures until Task 3.
+- Apply explicit fractional fills with the engine-owned averaged net-position
+  ledger and immutable audit journal; event orchestration is still pending.
 - Run simple moving average (SMA) and exponential moving average (EMA)
   strategies, or implement a custom strategy.
 - Choose proportional/compounding or fixed cash exposure.
@@ -30,7 +32,7 @@ checkout. Production trading is a future direction.
 
 Signals represent exposure: `1` is long, `-1` is short, and `0` is flat.
 Execution uses the previous row's signal. This is a return-based simulation;
-there is no order book, cash ledger, or stop-loss engine yet.
+the vectorized route has no order book, cash ledger, or stop-loss engine.
 See [architecture](docs/ARCHITECTURE.md) for exact behavior and
 [known issues](docs/KNOWN_ISSUES.md) before interpreting results. Significant
 defects and their verification history are tracked in the
@@ -271,7 +273,8 @@ its default is 0.1 basis points.
 strat-build-tool/
 ├── base_strategy.py       # Data loading, lazy bars, vectorized execution
 ├── data_models.py         # Frozen Instrument, DataMetadata, OHLCVBar models
-├── event_strategy.py      # Event interfaces, targets, policies, configuration
+├── event_strategy.py      # Event interfaces, immutable state/context and targets
+├── trading_ledger.py      # Averaged fills and immutable audit journal
 ├── backtester.py          # Parameter-grid orchestration and CSV export
 ├── performance.py         # Analysis and stake comparisons
 ├── metric_math.py         # Shared required-metric calculations
@@ -320,15 +323,22 @@ instruction. These immutable values validate units, not account funding.
 `EventConfig` separates common capital/fee/frequency settings and policy enums
 from vectorized `stake`/`exposure_mode` sizing. See the
 [interface contract](docs/ARCHITECTURE.md#event-strategy-interfaces) for defaults
-and the deliberately deferred `TradingState` type.
+and the concrete immutable `TradingState` type.
+
+`trading_ledger.FillLedger` provides explicit-fill accounting for the upcoming
+event engine: one signed fractional net position with weighted-average entry,
+gross price P&L, separately debited fees, and linked reversal portions.
+Snapshots carry marked cash/equity and immutable instruction context without
+copying journal history. See the [ledger contract](docs/ARCHITECTURE.md#event-state-and-audit-ledger)
+for its low-level API and single-currency research assumptions.
 
 `run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` explicitly selects
 the existing route; omitting the keyword has the same behavior. Import
 `ExecutionMode` from `event_strategy`; strings are rejected. The runner never
 detects or falls back between contracts. ON_BAR with an event strategy records
 `NotImplementedError` for every grid entry; a strategy on the wrong route
-records `TypeError`. No event simulation, ledger, or native stops are delivered
-by these interfaces.
+records `TypeError`. The state and ledger primitives do not yet enable event
+simulation, target sizing, or native stops.
 
 For a new optional metric, add a method to `PerformanceAnalyzer` accepting the
 portfolio and actual allocated returns, register it in
