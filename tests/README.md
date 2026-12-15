@@ -30,7 +30,9 @@ import path for the current flat module layout.
 | `test_exposure.py` | Distinguish constant-fraction compounding from fixed cash PnL. | Literal equity paths verify 104.50 versus 105.00, proportional fees, zero stake, insufficient funding, bankruptcy, and source immutability. |
 | `test_execution.py` | Preserve delayed exposure, entry/reversal/exit costs, and compounding; require loaded prices. | Prescribed signals isolate execution from indicators. A 10% rise/fall and 10-basis-point fee produce literal expected returns and a hand-computed ending value. |
 | `test_strategies.py` | Protect SMA warm-up, EMA initialization, long/short/flat exposure, index alignment, and causality. | Rising, falling, and constant prices have predictable outcomes. Changing only future prices must leave earlier signals unchanged. |
-| `test_event_strategy.py` | Protect independent interfaces and truthful explicit routing without claiming event simulation. | Signed target bounds, invalid scalars/enums, frozen nested decisions/configuration, callback-only strategies, explicit annotation namespace compatibility, unchanged SMA/EMA defaults, pre-load route failures, failure isolation, and string mode metadata with unchanged snapshot bytes/hash. |
+| `test_event_strategy.py` | Protect independent interfaces and truthful explicit routing. | Signed target bounds, invalid scalars/enums, frozen nested decisions/configuration, callback-only strategies, explicit annotation namespace compatibility, unchanged SMA/EMA defaults, pre-load wrong-route failures, successful ON_BAR dispatch, failure isolation, and string mode metadata with unchanged snapshot bytes/hash. |
+| `test_event_execution.py` | Protect next-open timing, fee-aware targets, causality and owned grid results. | Independent plan arithmetic for gap ownership, 100% post-fee equity, exact cash targets, short/reduction/reversal/flat, policies, zero equity/no-ops, immutable past state and future perturbation; mixed-grid failures, copies/journals, unchanged hashes/frequency, legacy metric rejection, and BUG-0019 invalid-bar rejection audit. |
+| `test_event_protection.py` | Order internal fake protection and target events without claiming native stop support. | Literal fills/fees distinguish STOP_FIRST/TARGET_FIRST; close/reversal invalidation, intrabar after opening, target cancellation, no automatic re-entry and fresh decisions delayed to next open. |
 | `test_trading_ledger.py` | Protect immutable runtime state, averaged net fills and audit causality. | The plan’s 3000/110/3400 example; independent long/short fractional scale-in/out, close/reversal and fee arithmetic; reconciliation, exact no-ops, invalid fills/marks and atomic failures; frozen nested context/records, deterministic IDs, linked reversals, retained snapshots, bounded snapshot history, and runtime callback type resolution. |
 | `test_performance.py` | Protect documented return, risk, drawdown, and optional-metric definitions; handle flat portfolios and invalid requests. | A five-row portfolio has independently calculated mean, sample variance, peak drawdown, and position-change returns. Partial/zero allocation cases verify consistent compounding and pure stake comparisons. |
 | `test_frequency.py` | Propagate explicit annualization and preserve accounting/provenance. | 200-row fee/equity examples in both modes, legacy/explicit 252 parity, non-daily rejection, exact CSV bytes/hash, and JSON settings replay. |
@@ -58,6 +60,19 @@ not establish live Codex authentication, remote-push success, or remote CI
 results. Record live checks separately when performed.
 
 ## Accounting regressions
+
+Event sizing regressions cover [BUG-0020](../docs/bugs/BUG-0020-zero-target-residual-holdings.md)
+and [BUG-0021](../docs/bugs/BUG-0021-affordable-cash-target-rejected.md):
+changing-price zero targets close exact units, clear basis and invalidate fake
+old-side protection under both conflict policies, for long/short holdings with
+and without fees. A 500 short at 7.77 loses 500 when price doubles to 15.54;
+both signed 500 cash targets remain funded. An extra 1e-8 notional still rejects,
+as do unfunded exit fees and a tiny account requesting twice its equity.
+The 515-capital, 100-bps short example ends flat at exactly zero equity after
+5 entry fee, 500 loss and 10 exit fee, for both zero-target types. Engine and
+direct ledger tests cover cancellation roundoff, retained positive cash and
+atomic rejection of real deficits at ordinary and 1e-12-scaled account sizes.
+These expectations are independent of production sizing calculations.
 
 The original expected-failure tests now run as ordinary passing regressions.
 They protect starting capital, first long/short entry fees, nonmutating stake

@@ -53,7 +53,7 @@ unit-signal changes.
 | Finding and evidence | Consequence and follow-up |
 | --- | --- |
 | Annualization uses an explicit observations-per-year factor, with legacy 252 for daily/absent context only; annual return remains arithmetic. | Callers own sampling regularity and factor selection. Calendar inference, irregular/missing-session correction, and resampling remain unsupported. |
-| `avg_trade_return` averages returns on modeled exposure-change rows; `win_ratio` counts positive-return rows. | These are not completed-trade profitability statistics. Preserve accurate descriptions until a trade ledger is implemented. |
+| `avg_trade_return` averages returns on modeled exposure-change rows; `win_ratio` counts positive-return rows. | These are not completed-trade profitability statistics. Event portfolios reject `avg_trade_return`; realized-trade analytics remain later work. |
 | The first row's zero return participates in statistics. | Results depend on that explicit observation convention; preserve it or document future compatibility changes. |
 
 ## Data, strategy, and execution contracts
@@ -114,16 +114,30 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   requirements. Typed bars reject malformed numeric values when consumed.
   Nested mutable features, file adapters, calendars, resampling, multiasset
   execution, and generic dtype-restoring CSV readers remain outside this API.
-- Lazy immutable bars do not enable event dispatch or intrabar execution.
-  Independent event interfaces and explicit enums are available, but ON_BAR
-  records not-implemented grid failures until the planned event loop arrives.
-  Concrete immutable `TradingState` and an explicit-fill averaged ledger are
-  available; target sizing/funding, loop orchestration and native protection
-  execution are still pending. The ledger alone is not an event backtest. The
-  [approved plan](plans/event-driven-execution.md) defines future fill timing;
-  OHLC alone does not determine the path within a bar. Interval metadata never
-  selects a factor; declared non-daily or unrecognized intervals require an
-  explicit assumption.
+- ON_BAR now dispatches completed-bar targets to the next open, with fee-aware
+  sizing, immutable state/journals and per-run portfolios. Native stops, take
+  profit, trailing, intrabar path inference and sensitivity assessment remain
+  future work; the internal no-op hooks are tested with fake exits only. There
+  is no margin, borrowing, slippage, liquidity, partial fill, multiasset or FX
+  model. End holdings stay marked, not liquidated. External features may still
+  contain future information; callbacks are not an execution sandbox.
+- Event input adds finite positive open/close and unique increasing normalized
+  timestamps. High/low/volume remain optional; the shared 200-row minimum is
+  unchanged. No automatic calendar/frequency inference is provided.
+- Event `compare_stakes` and `avg_trade_return` reject explicitly: the former
+  needs strategy reruns and the latter has legacy position-change semantics.
+- [BUG-0019](bugs/BUG-0019-invalid-event-bar-missing-rejection.md) records an
+  invalid-bar rejection audit omission found and fixed in local Task3 work;
+  commit provenance and final controller verification remain pending.
+- [BUG-0020](bugs/BUG-0020-zero-target-residual-holdings.md) and
+  [BUG-0021](bugs/BUG-0021-affordable-cash-target-rejected.md) record review-found
+  event sizing defects fixed locally: zero exposure now clears exact holdings
+  and old-side protection after price changes; affordable cash targets tolerate
+  floating-point residue without resizing or accepting genuine shortfalls.
+  Fully funded zero-equity exits now share bounded cancellation handling in
+  target sizing and flat ledger settlement; fees and actual notionals remain
+  unchanged (see BUG-0021 for ordinary and tiny-account regressions).
+  Commit provenance and final controller verification remain pending.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.

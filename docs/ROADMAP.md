@@ -7,7 +7,7 @@ trading platform is a longer-term possibility, not a current capability.
 
 This direction comes from [issue #7: Goal and Vision of the Package](https://github.com/JayThadeshwar/strat-build-tool/issues/7)
 and the repository owner's documentation decisions. The current implementation
-is a vectorized SMA/EMA backtesting framework; see
+supports vectorized SMA/EMA and opt-in next-open event backtests; see
 [architecture](ARCHITECTURE.md) for its actual interfaces.
 
 ## Issue snapshot
@@ -19,10 +19,10 @@ this table records context rather than promising delivery dates or priority.
 
 | Issue | Intended capability | Current boundary |
 | --- | --- | --- |
-| [#3: Visualizer](https://github.com/JayThadeshwar/strat-build-tool/issues/3) | Plotly equity curves, benchmark comparisons, signal markers, drawdown/returns views, and exports. | Plotly is declared, but no visualizer or visualization-ready backtester result API exists. Static export requirements still need validation. |
+| [#3: Visualizer](https://github.com/JayThadeshwar/strat-build-tool/issues/3) | Plotly equity curves, benchmark comparisons, signal markers, drawdown/returns views, and exports. | Plotly is declared and per-run portfolio copies are available, but no visualizer exists. Static export requirements still need validation. |
 | [#4: Parallel processing](https://github.com/JayThadeshwar/strat-build-tool/issues/4) | Configurable workers/backends, progress feedback, reproducibility, and sequential parity. | Parameter grids currently run sequentially and reuse one price snapshot per backtester request. |
 | [#5: Walk-forward optimization](https://github.com/JayThadeshwar/strat-build-tool/issues/5) | Train/test windows, out-of-sample evaluation, period metrics, parameter stability, and plots. | Optimization currently ranks configurations on the same full dataset used for evaluation. |
-| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | Independent event interfaces, immutable signed targets/decisions, event configuration and explicit route/policy enums are available. Immutable state and an averaged net-position audit ledger are available as primitives. ON_BAR reports not-implemented failures; the loop and native stops remain future work under the [approved plan](plans/event-driven-execution.md). |
+| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | ON_BAR dispatch, next-open signed targets, fee-aware sizing, immutable state/audit journals and owned per-run portfolios implement Tasks 1–3 of the [approved plan](plans/event-driven-execution.md). Native stops, the worked strategy and robustness tools remain future work; issue #6 is not fully resolved. |
 | [#7: Goals and vision](https://github.com/JayThadeshwar/strat-build-tool/issues/7) | Pluggable data and strategies, simulation, metrics, position sizing, risk controls, and market/limit/stop orders. | Single-instrument OHLCV/custom DataFrames and descriptive models work at strategy and grid boundaries; regular non-daily metrics accept explicit annualization factors; richer orders and risk controls remain proposed. |
 
 ## Design constraints for future work
@@ -42,9 +42,10 @@ this table records context rather than promising delivery dates or priority.
 - **Follow the approved execution contract.** The
   [event plan](plans/event-driven-execution.md) defines tasks 1–3 and the boundary
   for later native stop work. OHLC observations alone cannot establish an
-  intrabar path. The delivered interfaces do not implement those future fills.
+  intrabar path. The delivered internal no-op hooks do not implement native
+  stop fills.
 - **Retain underlying results for visualization.** Chart integration needs
-  access to portfolio series without breaking the current summary-table return.
+  the available per-run portfolios without breaking the summary-table return.
   Verify export dependencies rather than assuming Plotly alone supplies all
   image formats.
 

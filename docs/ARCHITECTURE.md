@@ -1,7 +1,7 @@
 # Architecture and current contracts
 
-This document describes the checked-in implementation. Planned event-driven
-execution, risk controls, visualization, and walk-forward optimization are in
+This document describes the checked-in implementation. Native stops, richer
+risk controls, visualization, and walk-forward optimization are in
 the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
 [known issues](KNOWN_ISSUES.md).
 
@@ -19,7 +19,8 @@ accounting flow below.
 | `base_strategy.py` | Configuration, data loading and validation, lazy bar iteration, vectorized execution, basic metrics, and CSV export. |
 | `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
 | `event_strategy.py` | Independent event callback contract, immutable state/context/targets/decisions/configuration, and execution/policy enums. |
-| `trading_ledger.py` | Engine-owned fractional net-position accounting and immutable ordered audit records; no event loop. |
+| `trading_ledger.py` | Engine-owned fractional net-position accounting and immutable ordered audit records. |
+| `event_execution.py` | Next-open event scheduling, fee-aware target sizing and internal protection hooks. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
@@ -34,6 +35,10 @@ flowchart LR
     D --> CACHED[Independent copy of cached prices]
     S --> CACHED
     CACHED --> G[generate_signals]
+    CACHED --> EV[ON_BAR: engine-owned bars and ledger]
+    EV --> CB[on_bar: completed observation and frozen state]
+    CB --> EV
+    EV --> A
     G --> E[execute_trades: portfolio DataFrame]
     E --> A[PerformanceAnalyzer.analyze]
     A --> R[Metrics plus parameters, sorted by Sharpe]
@@ -50,7 +55,9 @@ before lazy validation, so later caller edits do not change selected input.
 Each grid iteration creates a strategy with a deep copy of configuration and
 parameters. The first configuration that reaches loading obtains one normalized
 price snapshot; all later configurations and strategy grids on that backtester
-receive independent deep copies through `load_data(price_data=..., ticker=...)`.
+receive independent deep copies. Vectorized strategies use
+`load_data(price_data=..., ticker=...)`; event engines own the copy and deliver
+only completed immutable bars and state to callbacks.
 This protects the shared baseline from strategy mutations. Scalar custom values,
 column order (after moving date to the index), and pandas dtypes survive.
 Mutable nested object-dtype cells are outside the isolation contract.
@@ -175,8 +182,8 @@ dataset metadata stay on the strategy, not each bar.
 
 The iterator is an in-memory data interface, not event dispatch or file streaming.
 The timestamp labels an observation, not inferred availability. The event
-callback interface and explicit-fill ledger below are available; dispatch,
-interval boundaries and engine look-ahead protection remain separate work.
+engine consumes this iterator and delivers completed observations as described
+below. It does not infer exchange calendars or interval availability timestamps.
 Vectorized execution below is unchanged.
 
 ## Strategy extension and execution
@@ -251,30 +258,30 @@ annual `risk_free_rate=0.02`, and `periods_per_year=None`, reusing common
 strict nonboolean real scalar validation and contains no legacy sizing fields.
 Its policy fields require enum instances, not strings:
 
-| Setting | Default | Alternative and planned meaning |
+| Setting | Default | Alternative |
 | --- | --- | --- |
 | `rebalance_policy` | `RebalancePolicy.EVERY_BAR`: maintain an active target at each eligible opening. | `ON_DECISION`: rebalance only after an explicit decision, including a repeated target. |
 | `stop_conflict_policy` | `StopConflictPolicy.STOP_FIRST`: resolve opening protection before target instructions. | `TARGET_FIRST`: apply the opening target before evaluating protection on resulting holdings. |
 
-These policies describe the approved future engine contract, not implemented
-simulation. Before the first target the planned account stays flat; callback
-`None` retains an instruction rather than cancelling it. Completed-bar decisions
-are intended for the next opening. Opening conflict policy never uses future
-intrabar prices. No public stop payload or event loop is delivered here;
-state and accounting primitives are described below. The
-[canonical plan](plans/event-driven-execution.md) owns the remaining execution
-semantics; external feature causality remains the
+Before the first target the account stays flat; callback `None` retains an
+instruction. Completed-bar decisions execute at the next opening. Opening
+conflict policy never uses future intrabar prices. There is no public stop
+payload or native stop implementation. External feature causality remains the
 strategy author's responsibility.
 
 `Backtester.run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` defaults
-to unchanged vectorized execution. `execution_mode` must be an enum, with
-invalid values raising `TypeError` even for empty grids. Every nonempty
-ON_BAR grid entry for an `EventDrivenStrategy` records a `NotImplementedError`
-explaining that execution awaits Task 3. A class on the wrong route records a
-`TypeError` requiring the appropriate base class. These failures occur before
-strategy construction or data acquisition and preserve grid failure counts;
+to unchanged vectorized execution. `execution_mode`, `rebalance_policy` and
+`stop_conflict_policy` require enums, including for empty grids. ON_BAR requires
+`EventDrivenStrategy`; VECTORIZED requires `TradingStrategy`. A wrong route
+records a per-configuration TypeError before constructing/loading the strategy;
 there is no automatic detection or fallback. Empty grids attempt no runs.
-The existing snapshot cache and vectorized economics remain unchanged.
+
+For ON_BAR the runner builds a separate frozen EventConfig from its common
+capital/fee/rate/frequency settings and the requested event policies. Legacy
+stake/exposure_mode remain vectorized settings and never rescale event targets.
+Snapshot run metadata records event policies as strings and omits legacy sizing
+fields for event execution. The snapshot bytes/hash and acquisition cache do
+not depend on the execution route.
 
 ### Event state and audit ledger
 
@@ -294,7 +301,7 @@ history; constructing one takes constant space with respect to run length.
 - `fill(quantity, price, *, timestamp, phase=ExecutionPhase.OPENING,
   reason="target rebalance", parent_id=None)` applies an explicit signed quantity
   delta and returns a tuple of new immutable `AuditRecord` values. It does not
-  size targets or enforce target funding bounds; the Task3 caller owns those.
+  size targets or enforce target funding bounds; the event engine owns those.
   With an active target, the default parent is its originating decision ID.
 - `snapshot(timestamp, price)` marks holdings without mutating balances, adding
   fills, or copying the journal. At positive equity actual exposure is signed
@@ -305,7 +312,7 @@ history; constructing one takes constant space with respect to run length.
   rejection, or final unfilled outcome. Only DECISION accepts/requires a
   `StrategyDecision`. Optional replacement context must reference preceding
   matching journal decisions. Accounting stays unchanged. Scheduling, policy
-  ordering, cancellations and rejection recording remain the engine's duty.
+  ordering, cancellations and rejection recording are the engine's duty.
 - `journal` exports an immutable tuple on demand. It is separate from callback
   state; exports copy record references, never mutable records. Earlier exports
   do not grow when new records are appended.
@@ -339,11 +346,82 @@ Short proceeds credit cash while negative holdings remain liabilities in equity.
 
 This is one averaged position in a single instrument/account currency, using
 fractional units. There is no lot accounting, futures multiplier, FX, borrow,
-margin, interest, slippage or automatic liquidation. Ledger primitives are not
-integrated into `Backtester` yet: ON_BAR retains Task1's explicit failure until
-Task3. Existing vectorized accounting, metrics and frequency contracts remain
+margin, interest, slippage or automatic liquidation. ON_BAR uses this ledger;
+existing vectorized accounting, metrics and frequency contracts remain
 unchanged. `exposure.allocate_portfolio` models returns and is intentionally
 not used for cash/quantity fills.
+
+### Event loop and owned results
+
+`EventEngine` in `event_execution.py` owns one execution, consuming a deep copy
+of a normalized frame through `iter_bars`. The low-level engine accepts short
+frames; `Backtester` still uses the shared 200-row loader and normalization.
+Event timestamps must be unique, increasing and nonmissing. Opens/closes must
+be finite and positive; ordinary targets do not require high/low/volume.
+No OHLC is manufactured and legacy validation is unchanged.
+
+The implementation follows the [canonical chronology](plans/event-driven-execution.md#loop-chronology):
+mark old holdings at open, resolve opening protection/target ordering, apply
+eligible target, evaluate intrabar protection, mark close, append equity and
+then deliver the completed bar/state. No callback receives the engine, full
+snapshot or mutable ledger. There is no built-in history container: strategies
+can retain only observations already delivered. State construction does not
+copy accumulated history. The first observation is initial cash/zero return;
+no terminal liquidation occurs. A final pending decision produces UNFILLED.
+
+Fee-aware target sizing lives in the event engine, separately from the ledger's
+single fee debit. For exposure fraction f and signed opening notional v, solve
+`d = (f * equity - v) / (1 + f * fee_rate * sign(d))` for signed traded notional d.
+The feasible least-turnover solution is used, including at unusually large fee
+rates; infeasible requests reject. The resulting total exposure is f times
+post-fee equity. Cash targets retain exact signed notional and must fit equity
+after the actual trade fee; there is no clipping or fee borrowing. Both target
+funding bounds allow relative 1e-12 floating-point residue with no absolute
+tolerance or resizing of fills. For flat exits only, sizing and ledger settlement
+share an operand-scaled bound: negative cash within four ULPs of the largest
+cash/notional/fee operand becomes zero. There is no fixed currency floor;
+positive cash, genuine deficits, quantities and fees are unchanged. This permits
+fully funded exits to zero equity despite cancellation roundoff. A zero target
+of either type closes the exact held quantity, still checking exit-fee funding,
+so entry basis and old-side
+protection clear even after price changes.
+An unchanged target, price, quantity and cash is an exact economic no-op;
+small genuinely changed instructions remain trades. No stake multiplier applies.
+
+Negative/nonfinite equity and nonflat zero-equity marks fail through the ledger.
+Flat zero equity allows zero targets and zero returns, but cannot open exposure.
+Between rebalances prices may drift beyond target exposure: there is no
+maintenance-margin or automatic liquidation model. Fractional units and signed
+short proceeds remain single-instrument/account-currency research assumptions.
+
+Internal `_ProtectionHooks` methods are no-ops by default. Tests replace them
+with a controlled collaborator: opening receives only state/open price;
+intrabar receives resulting state and the bar, returning an explicit test fill
+price. This is not a public plugin, stop payload or native trigger/pricing API.
+STOP_FIRST exits/cancels active and pending targets before target execution;
+TARGET_FIRST applies eligible targets before evaluating protection. A close or
+reversal invalidates old-side protection first. Any protection exit cancels the
+active target, preventing automatic re-entry; a fresh close decision can enter
+only next open. Policy/order, fills, invalidation and cancellation reasons are
+audited. Intrabar exits never erase preceding opening fills.
+
+Event portfolios contain `portfolio_value`, `strategy_returns`, `position`
+(actual signed close exposure), `quantity`, `cash` and cumulative `fees`.
+Attrs identify `execution_mode="on_bar"`, both policies, and analysis settings.
+No legacy unit-return columns are invented. Returns come from successive marked
+equity, and `metric_math.validate_portfolio` reconciles the result. Required
+metrics use the existing analyzer; fees are never charged again in analysis.
+
+`Backtester.run_portfolios` is a tuple of copies indexed by latest-grid attempt,
+with None for failed configurations. `run_journals` has matching immutable tuples
+of audit records, including failed event attempts; vectorized attempts and
+failures before engine creation have empty journals. Successful summary rows
+retain their prior index/columns; `results.attrs["run_indices"]` lists attempt
+indices in sorted row order. These accessors reset on each grid, while retained
+copies and immutable records remain independent. A callback or validation error
+fails the whole configuration, retains its audit and exposes no partial
+successful portfolio. Failed bar conversion also records a linked rejection
+([BUG-0019](bugs/BUG-0019-invalid-event-bar-missing-rejection.md)).
 
 ## Metric definitions
 
@@ -394,9 +472,14 @@ the sample statistic; fewer than two observations gives zero volatility.
 | `avg_trade_return` (optional) | Mean actual return on modeled exposure-change rows; zero when there are no changes. |
 | `calmar_ratio` (optional) | Annual return divided by absolute maximum drawdown; zero when drawdown is zero. |
 
-The optional trade metric measures returns on modeled exposure-change rows, not
-completed-trade profit. It uses unit-position transitions when available. For
-external fixed cash portfolios it reconstructs cash notional from position times
+For event portfolios, `avg_trade_return` is explicitly rejected: it is a legacy
+exposure-change statistic, not realized-trade P&L. `compare_stakes` is also
+rejected for event portfolios; an actual strategy-rerun API is needed. Required
+metrics and the other optional metrics remain supported.
+
+The optional trade metric for vectorized portfolios measures returns on modeled
+exposure-change rows, not completed-trade profit. It uses unit-position
+transitions when available. For external fixed cash portfolios it reconstructs cash notional from position times
 prior equity, so changes in the equity fraction alone do not count as trades.
 Numerically close exposures are treated as unchanged. Short histories and zero allocation yield finite metrics
 under the zero-denominator convention. Other sampling frequencies do not
@@ -463,8 +546,8 @@ was not requested. Existing noncolliding parameter/metric names are unchanged.
 
 The returned columns are parameters, `total_return`, `annual_return`,
 `sharpe_ratio`, `max_drawdown`, and selected optional metrics. Although the
-analyzer calculates volatility, the runner omits it from this table. It also
-does not return individual portfolios.
+analyzer calculates volatility, the runner omits it from this table. Individual
+portfolio copies are available separately through `run_portfolios`.
 
 - `save_backtest_results(results, strategy_name, output_dir="backtest_results")`
   writes `{ticker}_{strategy_name}_backtest.csv` without an index.

@@ -3,21 +3,19 @@
 A Python framework for experimenting with trading strategies and historical
 price data. The goal is a reusable library where users bring their own data and
 strategies, while the framework handles simulation and performance analysis.
-The current implementation is a small vectorized backtester run from a source
-checkout. Production trading is a future direction.
+The current implementation supports vectorized and opt-in next-open event
+backtests from a source checkout. Production trading is a future direction.
 
 ## Current capabilities
 
 - Load Yahoo Finance adjusted daily OHLC with provider volume, or supply a
   single-instrument pandas DataFrame to a strategy or parameter grid.
   Retain custom columns and descriptive metadata in the shared price snapshot.
-- Iterate normalized data lazily as immutable OHLCV bars; execution remains
-  vectorized.
-- Define independent event strategies with immutable, signed exposure/cash
-  targets, frozen account snapshots, and explicit policy enums. Selecting
-  `ExecutionMode.ON_BAR` records unsupported-execution failures until Task 3.
-- Apply explicit fractional fills with the engine-owned averaged net-position
-  ledger and immutable audit journal; event orchestration is still pending.
+- Iterate normalized data lazily as immutable OHLCV bars.
+- Run independent event strategies with `ExecutionMode.ON_BAR`: completed-bar
+  decisions fill only at the next open, using signed exposure or cash targets.
+- Inspect owned per-run portfolios and immutable journals, including fractional
+  fills, fees, instruction changes, rejections and final unfilled decisions.
 - Run simple moving average (SMA) and exponential moving average (EMA)
   strategies, or implement a custom strategy.
 - Choose proportional/compounding or fixed cash exposure.
@@ -274,6 +272,7 @@ strat-build-tool/
 ├── base_strategy.py       # Data loading, lazy bars, vectorized execution
 ├── data_models.py         # Frozen Instrument, DataMetadata, OHLCVBar models
 ├── event_strategy.py      # Event interfaces, immutable state/context and targets
+├── event_execution.py     # Next-open targets, scheduling and protection seams
 ├── trading_ledger.py      # Averaged fills and immutable audit journal
 ├── backtester.py          # Parameter-grid orchestration and CSV export
 ├── performance.py         # Analysis and stake comparisons
@@ -325,7 +324,7 @@ from vectorized `stake`/`exposure_mode` sizing. See the
 [interface contract](docs/ARCHITECTURE.md#event-strategy-interfaces) for defaults
 and the concrete immutable `TradingState` type.
 
-`trading_ledger.FillLedger` provides explicit-fill accounting for the upcoming
+`trading_ledger.FillLedger` provides explicit-fill accounting for the
 event engine: one signed fractional net position with weighted-average entry,
 gross price P&L, separately debited fees, and linked reversal portions.
 Snapshots carry marked cash/equity and immutable instruction context without
@@ -335,10 +334,57 @@ for its low-level API and single-currency research assumptions.
 `run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` explicitly selects
 the existing route; omitting the keyword has the same behavior. Import
 `ExecutionMode` from `event_strategy`; strings are rejected. The runner never
-detects or falls back between contracts. ON_BAR with an event strategy records
-`NotImplementedError` for every grid entry; a strategy on the wrong route
-records `TypeError`. The state and ledger primitives do not yet enable event
-simulation, target sizing, or native stops.
+detects or falls back between contracts. A strategy on the wrong route records
+`TypeError`. For your event subclass, use:
+
+```python
+results = runner.run_backtest(
+    YourEventStrategy,
+    parameter_grid,
+    execution_mode=ExecutionMode.ON_BAR,
+    rebalance_policy=RebalancePolicy.ON_DECISION,
+)
+portfolios = runner.run_portfolios
+journals = runner.run_journals
+best_attempt = results.attrs["run_indices"][0]  # after checking for success
+best_portfolio = portfolios[best_attempt]
+best_journal = journals[best_attempt]
+```
+
+Import `RebalancePolicy` and `StopConflictPolicy` from `event_strategy`.
+`EVERY_BAR` is the default: maintain the active target at each open.
+`ON_DECISION` trades only after an explicit decision, including repeated targets;
+`None` preserves the instruction. `stop_conflict_policy` defaults to
+`STOP_FIRST`; `TARGET_FIRST` orders internal protection after targets. Native
+stops, their submission and trigger pricing are not available.
+
+Event input needs finite positive open/close and normalized unique increasing
+timestamps; high/low/volume are optional and never fabricated. The common
+200-row loader minimum remains. Strategies receive only completed immutable
+bars and state; they may retain delivered observations for history. The full
+snapshot stays engine-owned. External feature causality remains your duty.
+
+Exposure targets use post-fee equity. For capital 1000, price 100 and 10 bps,
+`ExposureTarget(1)` buys notional 999.000999 with a 0.999001 fee;
+`CashTarget(1000)` fails as unfunded. Cash targets keep exact signed notional.
+Legacy stake/exposure_mode do not multiply event targets. Existing holdings earn
+opening gaps; new holdings earn subsequent intrabar changes. The first row is
+initial cash with zero return/exposure; final holdings stay marked at close.
+Last-bar decisions have explicit unfilled journal records.
+
+`run_portfolios` returns copied frames in latest-grid attempt order (`None` for
+failures). `run_journals` returns tuples of frozen records in the same order,
+including audits from failed event runs and empty tuples for vectorized runs.
+`results.attrs["run_indices"]` maps sorted result rows to attempt indices without
+changing summary columns or their index. Capture these properties before a new
+grid replaces them; retained copies/records do not change. Callback failures
+never expose a partial portfolio as success.
+
+Required equity metrics and supported optional ratios reuse the existing metric
+path. Event portfolios explicitly reject `compare_stakes` (requires rerunning
+the strategy) and `avg_trade_return` (a legacy exposure-change statistic).
+See [event execution](docs/ARCHITECTURE.md#event-loop-and-owned-results) for
+accounting, numerical boundaries and internal protection chronology.
 
 For a new optional metric, add a method to `PerformanceAnalyzer` accepting the
 portfolio and actual allocated returns, register it in
@@ -381,7 +427,7 @@ a completed PR description. It does not create or merge PRs. The
 pins and CI integration described above.
 
 The [roadmap](docs/ROADMAP.md) links all five current GitHub issues covering
-visualization, parallel execution, walk-forward optimization, event-driven
+visualization, parallel execution, walk-forward optimization, richer event
 execution with stop-loss support, and the bring-your-own-data/strategy vision.
 These are planned capabilities. Plotly is already a dependency, but no
 visualizer is implemented. Code and tooling follow-ups are tracked in
