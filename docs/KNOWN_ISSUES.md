@@ -136,16 +136,19 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   package matching its project name. Dependency-only setup with
   `poetry install --no-root` is the current documented path. Test wheel/sdist
   contents and imports from outside the checkout before publishing a library.
-- Poetry now includes Ruff and pytest in its development group, with deterministic
-  regression tests, including fixes for the formerly expected failures.
-  [WORKFLOW.md](WORKFLOW.md) additionally requires Black compatibility, strict
-  Pylint scores above 9.5 in both runtime/full Python scopes, and a fresh read-only
-  Codex review for substantive changes, with a documented small-change exception.
-  Black/Pylint are not declared in Poetry yet; the workflow gives
-  a pinned isolated bootstrap and shared `scripts/quality.py` gate. Persistent
-  development-tool pins, contributor command integration, and CI remain the
-  [queued pilot](tasks/quality-gate-pilot.md); strict type checking is separate
-  future work.
+- Poetry includes Ruff, pytest, and pinned Black 26.12.0/Pylint 4.2.0 in the
+  development group. Black/Pylint require Python 3.11 or newer and use matching
+  dependency markers; older interpreters omit them and cannot run the full gate.
+  This does not raise the library's declared minimum or validate a support matrix.
+  Contributors and [CI](../.github/workflows/quality.yml) use the unchanged
+  `poetry run python -m scripts.quality` gate, including both strict Pylint scopes.
+  [WORKFLOW.md](WORKFLOW.md) retains the separate read-only Codex review for
+  substantive changes and its small-change exception. Remote CI results have
+  not yet been observed. The lockfile was resolved with Poetry 2.1.3, and the
+  operator completed `poetry install --no-root --with dev` with network access.
+  Local version checks confirm Black 26.12.0 and Pylint 4.2.0 run on Python
+  3.11.4; `poetry check --lock` passes. Complete quality checks and independent
+  review remain for the controller. Strict type checking is separate future work.
 - The [local Ralph controller](RALPH.md) depends on installed/authenticated Codex,
   Git remote access, and the development tools. Offline process tests do not
   establish live model or remote-push success. It prepares a copy-ready PR

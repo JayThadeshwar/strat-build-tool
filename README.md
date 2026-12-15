@@ -30,12 +30,13 @@ defects and their verification history are tracked in the
 
 ## Setup
 
-Install Poetry, then run from a checkout:
+Install Poetry 2.1.3 and Python 3.11 for development, then run from a checkout:
 
 ```sh
 git clone https://github.com/JayThadeshwar/strat-build-tool.git
 cd strat-build-tool
-poetry install --no-root
+poetry env use python3.11
+poetry install --no-root --with dev
 poetry check --lock
 ```
 
@@ -45,8 +46,11 @@ are importable. Initial dependency installation requires network access.
 
 The project declares Python `>=3.9`; compatibility across that range has not
 been validated against the dependency set. The existing development environment
-uses Python 3.11.4. See [known issues](docs/KNOWN_ISSUES.md) for packaging and
-Python-support follow-ups.
+uses Python 3.11.4. The pinned Black/Pylint development tools require Python
+3.11 or newer and are omitted by Poetry on older interpreters; running the full
+quality gate requires them. This does not change the library's declared minimum
+or establish a supported-version matrix. See [known issues](docs/KNOWN_ISSUES.md)
+for packaging and Python-support follow-ups.
 
 ## Offline example
 
@@ -218,14 +222,10 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md). Agents must read
 [AGENTS.md](AGENTS.md) and follow [WORKFLOW.md](docs/WORKFLOW.md), then read the
 relevant source and [architecture](docs/ARCHITECTURE.md). Poetry is the dependency
 manager. Ruff and pytest provide linting/formatting and deterministic regression
-tests. To run
-the configured development checks:
+tests. After setup, run the same quality command used by CI:
 
 ```sh
-poetry install --no-root --with dev
-poetry run ruff check .
-poetry run ruff format --check .
-poetry run pytest
+poetry run python -m scripts.quality
 ```
 
 [Test goals](tests/README.md) explain each area of coverage and the regression
@@ -233,18 +233,21 @@ tests for corrected accounting defects. The complete pre-push workflow also
 requires Black compatibility, Pylint scores strictly above 9.5 for runtime and
 all Python including tests, and a fresh ephemeral Codex review for substantive
 changes. The workflow defines a review exception for small, low-risk changes.
-Black/Pylint
-need the [isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are
-not installed by the Poetry command above. CI remains follow-up work.
-After provisioning, `poetry run python -m scripts.quality` runs the shared checks;
-the workflow documents temporary-tool and JSON-evidence options.
+Poetry installs Black 26.12.0 and Pylint 4.2.0 on the development interpreter.
+The command also checks the Poetry lock and Git whitespace. The
+[CI workflow](.github/workflows/quality.yml) invokes this unchanged shared gate
+on pushes and pull requests using Python 3.11 on Ubuntu, and retains its JSON
+evidence even on check failure. Tests use offline synthetic data; installation
+still requires package downloads. Remote CI results have not yet been observed.
+The [workflow](docs/WORKFLOW.md#validation) documents JSON-evidence options and
+the separate review requirement.
 
 [Ralph](docs/RALPH.md) provides a manually started local queue for approved
 Markdown development tasks. It uses isolated task branches/worktrees and fresh
 Codex processes, enforces checks and review, then pushes the branch and prepares
 a completed PR description. It does not create or merge PRs. The
-[quality/CI pilot](docs/tasks/quality-gate-pilot.md) remains queued until the
-runner is merged into the default branch.
+[quality/CI pilot](docs/tasks/quality-gate-pilot.md) supplies the persistent tool
+pins and CI integration described above.
 
 The [roadmap](docs/ROADMAP.md) links all five current GitHub issues covering
 visualization, parallel execution, walk-forward optimization, event-driven

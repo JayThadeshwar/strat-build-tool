@@ -61,10 +61,12 @@ Poetry is retained. Ruff and pytest are configured, with an initial offline
 regression suite covering execution, metrics, data loading, and orchestration.
 [Test goals](../tests/README.md) describe passing contracts and regression
 coverage for corrected defects. The shared quality script and local
-[task controller](RALPH.md) automate the current workflow. Persistent development
-tool pins, contributor command integration, and CI are scoped in the
-[queued pilot](tasks/quality-gate-pilot.md); distribution and strict type checks
-remain separate follow-ups.
+[task controller](RALPH.md) automate the current workflow. The
+[quality pilot](tasks/quality-gate-pilot.md) adds Poetry pins for Black and
+Pylint and a [CI workflow](../.github/workflows/quality.yml) invoking the same
+contributor command, `poetry run python -m scripts.quality`. Remote CI success
+has not yet been observed; distribution and strict type checks remain separate
+follow-ups.
 
 Production work would require its own design and validation effort around
 execution, persistence, failure recovery, monitoring, and operational controls.
