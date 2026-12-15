@@ -18,6 +18,7 @@ accounting flow below.
 | `backtester.py` | Sequential parameter evaluation and ranking by Sharpe ratio. |
 | `base_strategy.py` | Configuration, data loading and validation, lazy bar iteration, vectorized execution, basic metrics, and CSV export. |
 | `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
+| `event_strategy.py` | Independent event callback contract, immutable targets/decisions/configuration, and execution/policy enums; no event engine. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
@@ -172,10 +173,10 @@ Already yielded bars are independent of later source edits. Instrument and
 dataset metadata stay on the strategy, not each bar.
 
 The iterator is an in-memory data interface, not event dispatch or file streaming.
-The timestamp labels an observation, not inferred availability. `on_bar`, runtime
-trading state, interval boundaries, decision/fill timing, and look-ahead protection
-for a future event engine remain separate work. Vectorized execution below is
-unchanged.
+The timestamp labels an observation, not inferred availability. The event
+callback interface below is available; runtime trading state, dispatch,
+interval boundaries, fills, and engine look-ahead protection remain separate
+work. Vectorized execution below is unchanged.
 
 ## Strategy extension and execution
 
@@ -223,6 +224,57 @@ its value. Exact bankruptcy (zero equity) is allowed, while actual returns below
 -1 and negative or nonfinite equity are rejected. Unit columns retain the
 strategy's unallocated path, including at zero allocation, for stake comparison.
 After fixed cash equity reaches zero, only flat rows with zero PnL are accepted.
+
+### Event strategy interfaces
+
+`event_strategy.py` defines the independent abstract `EventDrivenStrategy`.
+It accepts an optional frozen `EventConfig` and requires only
+`on_bar(bar: OHLCVBar, state: TradingState) -> Optional[StrategyDecision]`.
+It does not inherit `TradingStrategy`, expose a full-frame loader, or require
+`generate_signals`. Existing SMA/EMA strategies need no callback. `TradingState`
+is deliberately an opaque, type-checking-only forward declaration until Task 2;
+no missing state module is imported at runtime. During this interface-only
+increment, `typing.get_type_hints` callers must supply `TradingState` through
+`localns`. Task 2 will replace the declaration with its actual immutable model.
+
+`ExposureTarget(fraction)` and `CashTarget(amount)` are frozen values describing
+TOTAL signed desired positions, not trade deltas. Both reject booleans, strings,
+containers, complex values, NaN, and infinity; accepted real scalars are stored
+as finite floats. Exposure fractions must be within [-1, 1]. Cash amounts are
+account-currency notionals whose affordability is deferred to execution.
+Negative means short and zero requests flat. `StrategyDecision(target)` accepts
+only one of these typed targets; its fields and nested target fields are frozen.
+Legacy `stake` and `exposure_mode` do not reinterpret or multiply target units.
+
+`EventConfig` contains `initial_capital=100000.0`, `transaction_cost_bps=0.1`,
+annual `risk_free_rate=0.02`, and `periods_per_year=None`, reusing common
+`TradingConfig` validation (including the shared frequency validator). It adds
+strict nonboolean real scalar validation and contains no legacy sizing fields.
+Its policy fields require enum instances, not strings:
+
+| Setting | Default | Alternative and planned meaning |
+| --- | --- | --- |
+| `rebalance_policy` | `RebalancePolicy.EVERY_BAR`: maintain an active target at each eligible opening. | `ON_DECISION`: rebalance only after an explicit decision, including a repeated target. |
+| `stop_conflict_policy` | `StopConflictPolicy.STOP_FIRST`: resolve opening protection before target instructions. | `TARGET_FIRST`: apply the opening target before evaluating protection on resulting holdings. |
+
+These policies describe the approved future engine contract, not implemented
+simulation. Before the first target the planned account stays flat; callback
+`None` retains an instruction rather than cancelling it. Completed-bar decisions
+are intended for the next opening. Opening conflict policy never uses future
+intrabar prices. No public stop payload, ledger, state snapshot, or event loop
+is delivered here. The [canonical plan](plans/event-driven-execution.md) owns
+the remaining execution semantics; external feature causality remains the
+strategy author's responsibility.
+
+`Backtester.run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` defaults
+to unchanged vectorized execution. `execution_mode` must be an enum, with
+invalid values raising `TypeError` even for empty grids. Every nonempty
+ON_BAR grid entry for an `EventDrivenStrategy` records a `NotImplementedError`
+explaining that execution awaits Task 3. A class on the wrong route records a
+`TypeError` requiring the appropriate base class. These failures occur before
+strategy construction or data acquisition and preserve grid failure counts;
+there is no automatic detection or fallback. Empty grids attempt no runs.
+The existing snapshot cache and vectorized economics remain unchanged.
 
 ## Metric definitions
 
@@ -320,7 +372,8 @@ re-running execution is preferred.
 
 ## Results, errors, and persistence
 
-`Backtester.run_backtest(strategy_class, param_grid)` returns a DataFrame sorted
+`Backtester.run_backtest(strategy_class, param_grid, *,
+execution_mode=ExecutionMode.VECTORIZED)` returns a DataFrame sorted
 by descending Sharpe ratio. It prints and skips exceptions for individual
 parameter sets; an empty grid or no successful runs yields an empty DataFrame.
 Every result, including an empty one, has DataFrame attributes `attempted`,
@@ -381,6 +434,7 @@ JSON records ticker, requested and actual dates, row count, UTC retrieval time,
 source/provider/version/options, the CSV filename and hash, instrument/metadata
 via `dataclasses.asdict`, ordered column/dtype descriptions,
 and runs since the current snapshot was acquired. Runs include strategy name,
+selected `execution_mode` as a string (`vectorized` or `on_bar`),
 parameter grid, execution configuration, analyzer capital/risk-free rate/optional
 metrics, effective `periods_per_year`, interval, `annualization_legacy_default`,
 and outcome attributes. Factor/origin are null if initial resolution was never

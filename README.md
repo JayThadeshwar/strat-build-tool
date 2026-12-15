@@ -13,6 +13,9 @@ checkout. Production trading is a future direction.
   Retain custom columns and descriptive metadata in the shared price snapshot.
 - Iterate normalized data lazily as immutable OHLCV bars; execution remains
   vectorized.
+- Define independent event strategies with immutable, signed exposure/cash
+  targets and explicit policy enums. These are interfaces only: selecting
+  `ExecutionMode.ON_BAR` records unsupported-execution failures until Task 3.
 - Run simple moving average (SMA) and exponential moving average (EMA)
   strategies, or implement a custom strategy.
 - Choose proportional/compounding or fixed cash exposure.
@@ -268,6 +271,7 @@ its default is 0.1 basis points.
 strat-build-tool/
 ├── base_strategy.py       # Data loading, lazy bars, vectorized execution
 ├── data_models.py         # Frozen Instrument, DataMetadata, OHLCVBar models
+├── event_strategy.py      # Event interfaces, targets, policies, configuration
 ├── backtester.py          # Parameter-grid orchestration and CSV export
 ├── performance.py         # Analysis and stake comparisons
 ├── metric_math.py         # Shared required-metric calculations
@@ -305,6 +309,26 @@ grid. Implement and test validation for new strategy parameters. Each grid
 strategy receives independent copies of configuration and cached prices. If you
 override `load_data`, accept `price_data=` and `ticker=`; ticker-only overrides
 from the older download-per-strategy flow need updating.
+
+Event interfaces live in `event_strategy.py`. Subclass `EventDrivenStrategy`
+and implement `on_bar(bar, state) -> Optional[StrategyDecision]`; it requires
+neither `generate_signals` nor a full-frame loader. Return
+`StrategyDecision(ExposureTarget(fraction=0.5))` for a total 50% long target,
+or `StrategyDecision(CashTarget(amount=-50000))` for a total 50,000-unit
+account-currency short target. Zero requests flat; `None` retains the active
+instruction. These immutable values validate units, not account funding.
+`EventConfig` separates common capital/fee/frequency settings and policy enums
+from vectorized `stake`/`exposure_mode` sizing. See the
+[interface contract](docs/ARCHITECTURE.md#event-strategy-interfaces) for defaults
+and the deliberately deferred `TradingState` type.
+
+`run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` explicitly selects
+the existing route; omitting the keyword has the same behavior. Import
+`ExecutionMode` from `event_strategy`; strings are rejected. The runner never
+detects or falls back between contracts. ON_BAR with an event strategy records
+`NotImplementedError` for every grid entry; a strategy on the wrong route
+records `TypeError`. No event simulation, ledger, or native stops are delivered
+by these interfaces.
 
 For a new optional metric, add a method to `PerformanceAnalyzer` accepting the
 portfolio and actual allocated returns, register it in

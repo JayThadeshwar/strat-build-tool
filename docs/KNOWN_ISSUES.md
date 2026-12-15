@@ -115,9 +115,14 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   Nested mutable features, file adapters, calendars, resampling, multiasset
   execution, and generic dtype-restoring CSV readers remain outside this API.
 - Lazy immutable bars do not enable event dispatch or intrabar execution.
-  Availability and fill timing still need a separate contract; OHLC alone does
-  not determine the path within a bar. Interval metadata never selects a factor;
-  declared non-daily or unrecognized intervals require an explicit assumption.
+  Independent event interfaces and explicit enums are available, but ON_BAR
+  records not-implemented grid failures until the planned event loop arrives.
+  `TradingState` remains an opaque type-only declaration until Task 2; runtime
+  annotation resolution requires an explicit local namespace. The
+  [approved plan](plans/event-driven-execution.md) defines future fill timing;
+  OHLC alone does not determine the path within a bar. Interval metadata never
+  selects a factor; declared non-daily or unrecognized intervals require an
+  explicit assumption.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.
