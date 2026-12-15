@@ -127,17 +127,19 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 - Event `compare_stakes` and `avg_trade_return` reject explicitly: the former
   needs strategy reruns and the latter has legacy position-change semantics.
 - [BUG-0019](bugs/BUG-0019-invalid-event-bar-missing-rejection.md) records an
-  invalid-bar rejection audit omission found and fixed in local Task3 work;
-  commit provenance and final controller verification remain pending.
+  invalid-bar rejection audit omission resolved in Task3 commit `6c1568d`;
+  its report links the immutable fix and passing controller/review evidence.
 - [BUG-0020](bugs/BUG-0020-zero-target-residual-holdings.md) and
   [BUG-0021](bugs/BUG-0021-affordable-cash-target-rejected.md) record review-found
-  event sizing defects fixed locally: zero exposure now clears exact holdings
+  event sizing defects resolved in Task3: zero exposure now clears exact holdings
   and old-side protection after price changes; affordable cash targets tolerate
   floating-point residue without resizing or accepting genuine shortfalls.
   Fully funded zero-equity exits now share bounded cancellation handling in
   target sizing and flat ledger settlement; fees and actual notionals remain
   unchanged (see BUG-0021 for ordinary and tiny-account regressions).
-  Commit provenance and final controller verification remain pending.
+  Both reports link fix commit `6c1568d` and passing controller/review evidence.
+  These fixes are published on `feat-event-execution-loop`, not yet merged or
+  released; remote CI was not verified.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.

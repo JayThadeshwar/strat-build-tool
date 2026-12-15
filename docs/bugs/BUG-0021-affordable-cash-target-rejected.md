@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0021 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -97,9 +97,8 @@ fill quantities, requested notionals, gross P&L and charged fees are unchanged.
 
 ## Resolution and verification
 
-- Fix reference: Local `_target_delta` funding and ledger `_closing_cash`;
-  immutable fix reference awaits controller commit. Status remains in-progress
-  until then.
+- Fix reference: [6c1568d6e9eb2d215df131691291bab02c6e7ac9](https://github.com/JayThadeshwar/strat-build-tool/commit/6c1568d6e9eb2d215df131691291bab02c6e7ac9),
+  containing `_target_delta` funding and shared ledger `_closing_cash` fixes.
 - Regression tests: Both commands above name the initial and follow-up tests.
 - Initial checks performed: Combined new-boundary run before the fix reported 10 failed,
   5 passed (two failures belong to this report); identical command after the
@@ -107,8 +106,9 @@ fill quantities, requested notionals, gross P&L and charged fees are unchanged.
   then passed all 224 tests. Full command evidence is in the task handoff.
 - Remaining limitations: Floating-point arithmetic remains in use. The funding
   comparison never changes the requested notional or charges extra fees.
-- Availability: Local uncommitted changes only; controller owns final gates,
-  independent review and publication. No merge, CI or release claim.
+- Availability: Committed and pushed on `feat-event-execution-loop`; resolved
+  on the named revision. Task3 is not merged or released; remote CI was not
+  verified.
 - Follow-up TDD: The command above initially reported 6 failed, 8 passed:
   four engine cases failed funding and two direct ledger cases failed settlement.
   After the fix it reports 14 passed. The new return assertion's initial
@@ -121,7 +121,9 @@ fill quantities, requested notionals, gross P&L and charged fees are unchanged.
   Ruff lint/format, whitespace and Black (45 files). Pylint scored
   9.72334004024145 on 17 runtime files and 9.68659420289855 on all 45 Python
   files, with identical stock options and zero error/fatal diagnostics.
-  Fresh independent review remains controller-owned and pending.
+  The controller independently repeated the full gate with the same passing
+  results and verified the candidate published as `6c1568d`. Fresh independent
+  full-task review approved without findings before commit and push.
 
 ## History
 
@@ -130,3 +132,5 @@ fill quantities, requested notionals, gross P&L and charged fees are unchanged.
 - 2026-12-15: Follow-up zero-equity exits reproduced in sizing and settlement;
   shared bounded cancellation handling verified for both targets and scales,
   including genuine-deficit rejection. Still awaiting controller publication.
+- 2026-12-15: Marked resolved after full validation, independent review and
+  verified publication of fix commit `6c1568d`, including the zero-equity fix.

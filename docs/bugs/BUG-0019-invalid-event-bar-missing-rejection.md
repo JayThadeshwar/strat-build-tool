@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0019 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -68,16 +68,24 @@ pending or active instruction. Do not change shared loader/bar validation.
 
 ## Resolution and verification
 
-- Fix reference: Local Task3 changes in `event_execution.py`; controller must
-  supply the immutable fix reference after publication before marking resolved.
+- Fix reference: [6c1568d6e9eb2d215df131691291bab02c6e7ac9](https://github.com/JayThadeshwar/strat-build-tool/commit/6c1568d6e9eb2d215df131691291bab02c6e7ac9),
+  containing the audited iterator boundary in `event_execution.py`.
 - Regression test: Named above in `tests/test_event_execution.py`.
 - Checks performed: Command above failed once with ACTION versus REJECTION,
   then passed once after moving iterator advancement and linking the rejection.
+- Final verification: The controller verified the candidate published as
+  `6c1568d`: all 715 tests and the full quality gate passed. Runtime/all-files
+  Pylint scores were 9.72334004024145 / 9.68659420289855, with zero error/fatal
+  diagnostics. Fresh independent full-task review approved without findings.
 - Remaining limitations: Invalid dataset-level indices cannot carry a valid bar
   label; these fail before execution and are reported by grid failure metadata.
-- Availability: Local uncommitted work only; no merge, release or CI claim.
+- Availability: Committed and pushed on `feat-event-execution-loop`; resolved
+  on the named revision. Task3 is not merged or released; remote CI was not
+  verified.
 
 ## History
 
 - 2026-12-15: Reproduced during Task3, fixed locally, red/green evidence recorded;
   status remains in-progress pending controller verification and commit.
+- 2026-12-15: Marked resolved after full validation, independent review and
+  verified publication of fix commit `6c1568d`.

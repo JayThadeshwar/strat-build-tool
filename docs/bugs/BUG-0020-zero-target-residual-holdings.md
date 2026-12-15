@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0020 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -73,19 +73,26 @@ small genuinely nonzero targets and ledger fill semantics unchanged.
 
 ## Resolution and verification
 
-- Fix reference: Local `_target_delta` zero-fraction branch; immutable fix
-  reference awaits controller commit. Status remains in-progress until then.
+- Fix reference: [6c1568d6e9eb2d215df131691291bab02c6e7ac9](https://github.com/JayThadeshwar/strat-build-tool/commit/6c1568d6e9eb2d215df131691291bab02c6e7ac9),
+  containing `_target_delta`'s exact zero-fraction closing branch.
 - Regression tests: The two named tests in the command above.
 - Checks performed: Combined new-boundary run before the fix reported 10 failed,
   5 passed (eight failures belong to this report); identical command after the
   fix reported 15 passed. The event execution/protection/ledger/interface suite
   then passed all 224 tests. Full command evidence is in the task handoff.
+- Final verification: The controller verified the candidate published as
+  `6c1568d`: all 715 tests and the full quality gate passed. Runtime/all-files
+  Pylint scores were 9.72334004024145 / 9.68659420289855, with zero error/fatal
+  diagnostics. Fresh independent full-task review approved without findings.
 - Remaining limitations: Protection is an internal fake-tested seam, not native
   stop submission or pricing. Existing research-model exclusions remain.
-- Availability: Local uncommitted changes only; controller owns final gates,
-  independent review and publication. No merge, CI or release claim.
+- Availability: Committed and pushed on `feat-event-execution-loop`; resolved
+  on the named revision. Task3 is not merged or released; remote CI was not
+  verified.
 
 ## History
 
 - 2026-12-15: Review finding reproduced with eight failures, fixed locally and
   verified with independent regression assertions; awaiting controller commit.
+- 2026-12-15: Marked resolved after full validation, independent review and
+  verified publication of fix commit `6c1568d`.
