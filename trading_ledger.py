@@ -7,7 +7,7 @@ allocation, full-frame strategy inheritance or global mutable state is used.
 
 from dataclasses import dataclass
 from enum import Enum
-from math import isclose, isfinite
+from math import isclose, isfinite, ulp
 from typing import Optional, Tuple
 
 import pandas as pd
@@ -108,6 +108,22 @@ class AuditRecord:
     decision: Optional[StrategyDecision] = None
 
 
+def _closing_cash(cash: float, traded_value: float, fee: float) -> float:
+    """Settle a flat exit, tolerating only negative cancellation roundoff.
+
+    Four operand ULPs cover the rounded notional/fee and two subtractions.
+    Scale by the operands, not the near-zero result, without an absolute floor.
+    Positive cash and genuine deficits remain unchanged. Call only for closes;
+    neither target notionals nor fees are rounded or resized.
+    """
+    remaining = cash - traded_value - fee
+    if isfinite(remaining) and remaining < 0:
+        bound = 4 * max(ulp(cash), ulp(traded_value), ulp(fee))
+        if -remaining <= bound:
+            return 0.0
+    return remaining
+
+
 def _apply_portion(
     before: AccountBalance, quantity: float, price: float, fee: float
 ) -> AccountBalance:
@@ -126,7 +142,11 @@ def _apply_portion(
         if remaining == 0:
             entry = None
     return AccountBalance(
-        cash=before.cash - quantity * price - fee,
+        cash=(
+            _closing_cash(before.cash, quantity * price, fee)
+            if remaining == 0
+            else before.cash - quantity * price - fee
+        ),
         quantity=remaining,
         average_entry=entry,
         gross_realized_pnl=realized,

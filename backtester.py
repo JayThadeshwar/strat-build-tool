@@ -15,9 +15,17 @@ import yfinance as yf
 
 from base_strategy import TradingConfig, TradingStrategy, resolve_instrument
 from data_models import DataMetadata, Instrument
-from event_strategy import EventDrivenStrategy, ExecutionMode
+from event_execution import EventEngine
+from event_strategy import (
+    EventConfig,
+    EventDrivenStrategy,
+    ExecutionMode,
+    RebalancePolicy,
+    StopConflictPolicy,
+)
 from metric_math import resolve_annualization
 from performance import PerformanceAnalyzer
+from trading_ledger import AuditRecord
 
 
 class Backtester:
@@ -68,6 +76,8 @@ class Backtester:
             exposure_mode=exposure_mode,
             periods_per_year=periods_per_year,
         )
+        self._run_portfolios: List[Optional[pd.DataFrame]] = []
+        self._run_journals: List[Tuple[AuditRecord, ...]] = []
         self.last_failures: List[Dict[str, Any]] = []
         self.refresh_data()
         self.stake = stake
@@ -79,6 +89,27 @@ class Backtester:
             exposure_mode=exposure_mode,
             periods_per_year=periods_per_year,
         )
+
+    @property
+    def run_portfolios(self) -> Tuple[Optional[pd.DataFrame], ...]:
+        """Copy successful portfolios in latest grid attempt order.
+
+        Failed attempts have None. results.attrs['run_indices'] maps sorted
+        summary rows to these attempt indices. Capture copies before a new grid.
+        """
+        return tuple(
+            frame.copy(deep=True) if frame is not None else None
+            for frame in self._run_portfolios
+        )
+
+    @property
+    def run_journals(self) -> Tuple[Tuple[AuditRecord, ...], ...]:
+        """Immutable event audits in attempt order, including failed runs.
+
+        Vectorized attempts and failures before engine creation have empty
+        tuples. A callback failure retains its audit but no successful portfolio.
+        """
+        return tuple(self._run_journals)
 
     def refresh_data(self) -> None:
         """Discard cached prices and errors; the next nonempty grid reloads."""
@@ -210,6 +241,8 @@ class Backtester:
         param_grid: List[Dict[str, Any]],
         *,
         execution_mode: ExecutionMode = ExecutionMode.VECTORIZED,
+        rebalance_policy: RebalancePolicy = RebalancePolicy.EVERY_BAR,
+        stop_conflict_policy: StopConflictPolicy = StopConflictPolicy.STOP_FIRST,
     ) -> pd.DataFrame:
         """Run a grid, recording metric-name collisions as failed parameters.
 
@@ -218,12 +251,38 @@ class Backtester:
         existing column names; parameter columns use the first successful run.
 
         execution_mode must be an ExecutionMode enum. Omission preserves the
-        vectorized route. Wrong strategy contracts and unavailable ON_BAR
-        execution are recorded for each parameter set before loading data.
-        ON_BAR has no vectorized fallback; event execution arrives in Task 3.
+        vectorized route. Wrong strategy contracts fail before loading data.
+        ON_BAR uses next-open targets and the explicit event policies. Legacy
+        stake/exposure_mode do not scale event targets. There is no fallback.
         """
         if not isinstance(execution_mode, ExecutionMode):
             raise TypeError("execution_mode must be an ExecutionMode")
+        for name, value, enum_class in (
+            ("rebalance_policy", rebalance_policy, RebalancePolicy),
+            ("stop_conflict_policy", stop_conflict_policy, StopConflictPolicy),
+        ):
+            if not isinstance(value, enum_class):
+                raise TypeError(f"{name} must be a {enum_class.__name__}")
+        event_config = (
+            EventConfig(
+                initial_capital=self.config.initial_capital,
+                transaction_cost_bps=self.config.transaction_cost_bps,
+                risk_free_rate=self.config.risk_free_rate,
+                periods_per_year=self.config.periods_per_year,
+                rebalance_policy=rebalance_policy,
+                stop_conflict_policy=stop_conflict_policy,
+            )
+            if execution_mode is ExecutionMode.ON_BAR
+            else None
+        )
+        selected_config = (
+            event_config
+            if execution_mode is ExecutionMode.ON_BAR
+            else self.config
+        )
+        self._run_portfolios = [None] * len(param_grid)
+        self._run_journals = [()] * len(param_grid)
+        successful_attempts = []
         results = []
         parameter_columns = []
         self.last_failures = []
@@ -238,7 +297,15 @@ class Backtester:
             ),
             "param_grid": deepcopy(param_grid),
             "execution_mode": execution_mode.value,
-            "execution_settings": asdict(self.config),
+            "execution_settings": (
+                {
+                    **asdict(event_config),
+                    "rebalance_policy": rebalance_policy.value,
+                    "stop_conflict_policy": stop_conflict_policy.value,
+                }
+                if execution_mode is ExecutionMode.ON_BAR
+                else asdict(self.config)
+            ),
             "analysis_settings": {
                 "initial_capital": self.analyzer.config.initial_capital,
                 "risk_free_rate": self.analyzer.config.risk_free_rate,
@@ -249,7 +316,8 @@ class Backtester:
             },
         }
 
-        for params in param_grid:
+        for attempt_index, params in enumerate(param_grid):
+            engine = None
             # Set up strategy with parameters
             try:
                 if execution_mode is ExecutionMode.ON_BAR:
@@ -257,17 +325,14 @@ class Backtester:
                         raise TypeError(
                             "ON_BAR requires an EventDrivenStrategy subclass"
                         )
-                    raise NotImplementedError(
-                        "ON_BAR execution is not implemented until Task 3"
-                    )
-                if not issubclass(strategy_class, TradingStrategy):
+                elif not issubclass(strategy_class, TradingStrategy):
                     raise TypeError(
                         "VECTORIZED requires a TradingStrategy subclass"
                     )
                 if request_error is not None:
                     raise ValueError(request_error)
                 strategy = strategy_class(
-                    config=deepcopy(self.config), **deepcopy(params)
+                    config=deepcopy(selected_config), **deepcopy(params)
                 )
 
                 # Load data and execute trades
@@ -285,20 +350,27 @@ class Backtester:
                     if self.instrument
                     else None
                 )
-                strategy._load_snapshot(
-                    snapshot, symbol, self.instrument, self.metadata
-                )
-                strategy.execute_trades()
+                if execution_mode is ExecutionMode.ON_BAR:
+                    engine = EventEngine(
+                        event_config, self.instrument, self.metadata
+                    )
+                    portfolio = engine.run(strategy, snapshot.set_index("date"))
+                else:
+                    strategy._load_snapshot(
+                        snapshot, symbol, self.instrument, self.metadata
+                    )
+                    strategy.execute_trades()
+                    portfolio = strategy.portfolio
 
                 # Custom executors may not attach context. Preserve recorded
                 # assumptions and reject disagreement with this grid's factor.
-                recorded = strategy.portfolio.attrs.get("analysis_settings")
+                recorded = portfolio.attrs.get("analysis_settings")
                 resolve_annualization(
                     settings["periods_per_year"],
                     interval=self.metadata.interval,
                     recorded=recorded,
                 )
-                strategy.portfolio.attrs["analysis_settings"] = (
+                portfolio.attrs["analysis_settings"] = (
                     resolve_annualization(
                         None, interval=self.metadata.interval, recorded=recorded
                     )
@@ -310,10 +382,10 @@ class Backtester:
                 run_record["analysis_settings"].update(
                     resolve_annualization(
                         self.analyzer.config.periods_per_year,
-                        recorded=strategy.portfolio.attrs["analysis_settings"],
+                        recorded=portfolio.attrs["analysis_settings"],
                     )
                 )
-                metrics = self.analyzer.analyze(strategy.portfolio)
+                metrics = self.analyzer.analyze(portfolio)
                 collisions = sorted(params.keys() & metrics.keys())
                 if collisions:
                     raise ValueError(
@@ -324,6 +396,8 @@ class Backtester:
                 if not results:
                     parameter_columns = list(params)
                 results.append(metrics)
+                successful_attempts.append(attempt_index)
+                self._run_portfolios[attempt_index] = portfolio.copy(deep=True)
 
             except Exception as e:
                 self.last_failures.append(
@@ -335,6 +409,9 @@ class Backtester:
                 )
                 print(f"Error for params {params}: {e}")
                 continue
+            finally:
+                if engine is not None:
+                    self._run_journals[attempt_index] = engine.journal
 
         results_df = pd.DataFrame(results)
         if not results_df.empty:
@@ -357,6 +434,9 @@ class Backtester:
             succeeded=len(results),
             failed=len(self.last_failures),
             failures=deepcopy(self.last_failures),
+            run_indices=[
+                successful_attempts[index] for index in results_df.index
+            ],
         )
         if param_grid and self._price_snapshot is not None:
             results_df.attrs["data_sha256"] = self._snapshot_metadata["sha256"]

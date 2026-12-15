@@ -28,6 +28,9 @@ follow-up work. Feature proposals belong in the [roadmap](../ROADMAP.md).
 | BUG-0016 | [Source failures stop as infrastructure errors](BUG-0016-source-failures-stop-as-infrastructure.md) | moderate | resolved | Ralph failure classification | 2026-12-15 |
 | BUG-0017 | [Final review omits current-task clarifications](BUG-0017-final-review-omits-task-clarifications.md) | moderate | resolved | Ralph review context | 2026-12-15 |
 | BUG-0018 | [Untracked files skip the whitespace gate](BUG-0018-untracked-files-skip-whitespace-check.md) | moderate | resolved | Quality whitespace scope | 2026-12-15 |
+| BUG-0019 | [Invalid event bar omits rejection audit](BUG-0019-invalid-event-bar-missing-rejection.md) | moderate | resolved | Event execution audit | 2026-12-15 |
+| BUG-0020 | [Zero exposure retains holdings and protection](BUG-0020-zero-target-residual-holdings.md) | high | resolved | Event target sizing | 2026-12-15 |
+| BUG-0021 | [Affordable targets and zero-equity exits rejected after short loss](BUG-0021-affordable-cash-target-rejected.md) | high | resolved | Event funding / flat ledger settlement | 2026-12-15 |
 
 The collection includes resolved library defects and runner defects reproduced
 during development of new tooling. It is not an exhaustive audit of every

@@ -249,6 +249,47 @@ def test_reversal_rejection_does_not_leave_a_partial_close() -> None:
     assert ledger.snapshot(timestamp, 100) == before
 
 
+@pytest.mark.parametrize("scale", [1, 1e-12])
+@pytest.mark.parametrize("surplus", [-1e-10, 0, 1e-10])
+def test_close_settlement_cancellation_boundary(
+    scale: float, surplus: float
+) -> None:
+    """Flatten at zero within roundoff, retain surplus, reject real deficits."""
+    ledger = FillLedger(
+        EventConfig(
+            initial_capital=(515 + surplus) * scale,
+            transaction_cost_bps=100,
+        )
+    )
+    timestamp = pd.Timestamp("2024-01-03")
+    quantity = 500 * scale / 7.77
+    ledger.fill(-quantity, 7.77, timestamp=timestamp)
+    before = ledger.snapshot(timestamp, 15.54)
+    journal = ledger.journal
+    if surplus < 0:
+        with pytest.raises(ValueError, match="nonnegative"):
+            ledger.fill(quantity, 15.54, timestamp=timestamp)
+        assert ledger.journal == journal
+        assert ledger.snapshot(timestamp, 15.54) == before
+        return
+    closed = ledger.fill(quantity, 15.54, timestamp=timestamp)[0]
+    state = ledger.snapshot(timestamp, 15.54)
+    assert state.cash == state.equity == closed.after.cash
+    if surplus == 0:
+        assert state.cash == 0
+    else:
+        assert state.cash == pytest.approx(surplus * scale, rel=0.003, abs=0)
+    assert state.quantity == state.actual_exposure == 0
+    assert state.average_entry is None
+    assert state.gross_realized_pnl == pytest.approx(
+        -500 * scale, rel=1e-14, abs=0
+    )
+    assert state.fees == pytest.approx(15 * scale, rel=1e-14, abs=0)
+    assert closed.fill.fee == pytest.approx(10 * scale, rel=1e-14, abs=0)
+    assert closed.fill.quantity == quantity
+    assert closed.before == journal[0].after
+
+
 def test_audit_decisions_targets_actions_and_unfilled_links() -> None:
     """Persistent rebalances and final/cancelled instructions retain causality."""
     timestamp = pd.Timestamp("2026-02-01")

@@ -131,6 +131,13 @@ class PerformanceAnalyzer:
                 or would produce nonfinite metrics.
         """
         self.config.validate()
+        if (
+            portfolio.attrs.get("execution_mode") == "on_bar"
+            and "avg_trade_return" in self.optional_metrics
+        ):
+            raise ValueError(
+                "avg_trade_return is undefined for event portfolios"
+            )
         settings = resolve_annualization(
             self.config.periods_per_year,
             recorded=portfolio.attrs.get("analysis_settings"),
@@ -187,6 +194,10 @@ class PerformanceAnalyzer:
         The target defaults to that source mode; exposure_mode overrides only
         the target allocation, never how source returns are reconstructed.
         """
+        if portfolio.attrs.get("execution_mode") == "on_bar":
+            raise ValueError(
+                "compare_stakes requires strategy reruns for event portfolios"
+            )
         self.config.validate()
         capital = self.config.initial_capital
         validate_portfolio(portfolio, capital)

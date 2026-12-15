@@ -1,4 +1,4 @@
-"""Independent event strategy contracts; event simulation is not yet available."""
+"""Independent immutable contracts for completed-bar event strategies."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class RebalancePolicy(Enum):
 class StopConflictPolicy(Enum):
     """Opening protection/target ordering, never based on future intrabar data.
 
-    These selections reserve the planned contract; native stops are not yet
+    These selections order internal protection hooks; native stops are not yet
     supported and StrategyDecision deliberately has no stop payload.
     """
 
@@ -61,7 +61,7 @@ def _finite_real(value: float, name: str) -> float:
 class ExposureTarget:
     """Total signed desired equity fraction in [-1, 1], not a trade delta.
 
-    Negative means short and zero means flat. Future execution sizes against
+    Negative means short and zero means flat. Event execution sizes against
     post-fee equity; legacy stake and exposure_mode do not rescale this value.
     """
 
@@ -108,8 +108,8 @@ class EventConfig:
     """Frozen event settings independent of legacy stake and exposure mode.
 
     Common capital, fee (basis points), annual rate, and observation-frequency
-    rules reuse TradingConfig. Policies describe future execution only; their
-    presence does not enable an event loop or native stop support.
+    rules reuse TradingConfig. Policies select target eligibility and opening
+    protection ordering; they do not enable native stop submission.
     """
 
     initial_capital: float = 100000.0

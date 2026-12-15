@@ -255,7 +255,7 @@ def test_execution_mode_requires_enum_even_for_empty_grid(
 @pytest.mark.parametrize(
     "strategy_class, mode, error_type, message",
     [
-        (HoldStrategy, ExecutionMode.ON_BAR, "NotImplementedError", "Task 3"),
+        (HoldStrategy, ExecutionMode.ON_BAR, None, ""),
         (
             HoldStrategy,
             ExecutionMode.VECTORIZED,
@@ -273,12 +273,32 @@ def test_execution_mode_requires_enum_even_for_empty_grid(
 def test_wrong_or_unsupported_routes_report_every_grid_failure(
     strategy_class: Union[Type[TradingStrategy], Type[EventDrivenStrategy]],
     mode: ExecutionMode,
-    error_type: str,
+    error_type: Optional[str],
     message: str,
     runner: Backtester,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Routing fails before construction/loading and never returns fake metrics."""
+    """Correct event routing runs; wrong routes fail before construction/loading."""
+    if error_type is None:
+        # Task 3 replaces the temporary not-implemented contract with real
+        # dispatch; the wrong-route assertions below remain unchanged.
+        event_runner = Backtester(
+            price_data=pd.DataFrame(
+                {
+                    "date": pd.date_range("2026-01-01", periods=200),
+                    "open": 100.0,
+                    "close": 100.0,
+                }
+            )
+        )
+        result = event_runner.run_backtest(
+            strategy_class, [{}, {}], execution_mode=mode
+        )
+        assert result.attrs["attempted"] == result.attrs["succeeded"] == 2
+        assert result.attrs["failed"] == 0
+        assert result["total_return"].tolist() == [0, 0]
+        assert all(len(frame) == 200 for frame in event_runner.run_portfolios)
+        return
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Unsupported routing must not construct or load a strategy")
@@ -312,7 +332,7 @@ def test_omitted_mode_does_not_detect_event_callback(
 def test_snapshot_records_selected_modes_as_strings(
     runner: Backtester, tmp_path: Path
 ) -> None:
-    """Preserve snapshot bytes while recording failed event route selection."""
+    """Preserve snapshot bytes while recording event failure for missing opens."""
     legacy = runner.run_backtest(SimpleMAStrategy, [{}])
     original = runner.save_data_snapshot(str(tmp_path))
     original_bytes = Path(original["data_path"]).read_bytes()
