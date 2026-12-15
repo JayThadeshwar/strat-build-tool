@@ -9,6 +9,7 @@ docstring states its goal. Arithmetic comments explain expected financial values
 
 ```sh
 poetry install --no-root --with dev
+poetry run python -m scripts.quality
 poetry run pytest -v
 poetry run pytest --collect-only -q
 poetry run pytest tests/test_execution.py
@@ -17,7 +18,9 @@ poetry run ruff format --check .
 ```
 
 `-v` displays individual test names, while `--collect-only` lists goals without
-running tests. Pytest discovers `tests/` and adds the repository root to the
+running tests. Use Python 3.11 for the complete shared gate, as described in
+[workflow validation](../docs/WORKFLOW.md#validation). Pytest discovers `tests/`
+and adds the repository root to the
 import path for the current flat module layout.
 
 ## Coverage and purpose
@@ -46,8 +49,8 @@ import path for the current flat module layout.
 | `test_ralph_infrastructure.py` | Stop unavailable tools or malformed evidence without authorizing source repair. | Explicit infrastructure payloads require one attempt and a saved report; Pylint-score/assertion/collection/whitespace failures remain repairable, and source exit 2 clears pending verification for another implementation attempt. |
 
 Development-controller tests are separate from backtesting regressions. They do
-not establish live Codex authentication or remote-push success, and they do not
-run the queued quality/CI pilot. Record live checks separately when performed.
+not establish live Codex authentication, remote-push success, or remote CI
+results. Record live checks separately when performed.
 
 ## Accounting regressions
 

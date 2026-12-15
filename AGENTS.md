@@ -68,11 +68,7 @@ Run commands from the repository root:
 
 ```sh
 poetry install --no-root --with dev
-poetry check --lock
-poetry run ruff check .
-poetry run ruff format --check .
-poetry run pytest
-git diff --check
+poetry run python -m scripts.quality
 ```
 
 Installation may require network access. Use the README's synthetic-data example
@@ -81,10 +77,12 @@ writes results plus snapshot CSV/JSON; it is an integration example, not a
 default test command. Exit 0 requires every requested run and export to succeed;
 partial failure exits 1 and invalid arguments exit 2.
 
-These are the configured checks, not the complete pre-push gate. See
-[workflow validation](docs/WORKFLOW.md#validation) for Black/Pylint provisioning
-and the independent review. Poetry manages dependencies; Ruff and pytest are
-configured in `pyproject.toml`.
+Use Python 3.11 for development: the pinned Black/Pylint tools require Python
+`>=3.11` and are omitted on older interpreters. The shared command runs all
+automated checks, including both strict Pylint scopes. See
+[workflow validation](docs/WORKFLOW.md#validation) for provisioning and the
+separate independent review. Poetry manages dependencies; Ruff remains the
+formatter.
 Read [test goals](tests/README.md) before extending the deterministic suite.
 If a documented defect requires a strict expected-failure test, report it
 separately from passes and remove its marker alongside the verified fix.

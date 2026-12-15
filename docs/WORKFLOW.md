@@ -98,11 +98,7 @@ formatter, and pytest the deterministic test runner:
 
 ```sh
 poetry install --no-root --with dev
-poetry check --lock
-poetry run ruff check .
-poetry run ruff format --check .
-poetry run pytest
-git diff --check
+poetry run python -m scripts.quality
 ```
 
 Use `poetry run ruff format .` when formatting is needed. Keep the 80-column
@@ -120,8 +116,9 @@ files, including tests. Both formatter checks must pass. Resolve differences
 without unrelated formatting churn or changing the configured formatter.
 
 Run Pylint twice with identical options: once on every runtime Python file
-(currently root modules and `strategies/`), then on every repository Python
-file, including tests. Include newly added Python directories and untracked
+(all non-test Python files, including root modules, `strategies/`, and
+`scripts/`), then on every repository Python file, including tests.
+Include newly added Python directories and untracked
 task files; exclude only generated data, dependency environments, and caches.
 Record the actual file lists, options, tool versions, and both scores.
 
@@ -134,30 +131,23 @@ JSON failures do. Do not shrink scope,
 disable messages, alter scoring, add blanket suppressions, or weaken tests just
 to pass. Explain legitimate narrow suppressions and review their necessity.
 
-Black and Pylint are not declared in `pyproject.toml` or installed by the Poetry
-setup above. Black 26.12.0 and Pylint 4.2.0 were validated in a temporary tool
-installation using Python 3.11; do not assume `poetry run black` or
-`poetry run pylint` exists.
-Provision these pinned versions outside the repository using the project's
-Python environment, with runtime dependencies visible to Pylint. Record the
-bootstrap command and keep its artifacts out of commits. Adding persistent
-development dependencies requires a separate intentional Poetry manifest and
-lockfile change. The current isolated bootstrap is documented below.
-
-This recipe installs tools in a temporary directory without changing Poetry's
-environment or the manifest. Use a Python version capable of running these
-development tools; that does not establish the library's supported matrix.
-Installation may require network permission. Reuse this directory within the
-task. The Python subprocesses see both the tools and project dependencies;
-Poetry itself does not receive the temporary `PYTHONPATH`.
+Poetry pins Black 26.12.0 and Pylint 4.2.0 in the development group. Both
+releases require Python 3.11 or newer; their `python = ">=3.11"` markers leave
+the library's declared Python `>=3.9` minimum unchanged. Use Python 3.11 for
+contributor setup and CI. Older interpreters omit these tools and cannot run
+the complete gate. No supported library version matrix is established by this
+single development interpreter.
 
 ```sh
-task_quality_tools="$(mktemp -d)"
-poetry run python -m pip install --disable-pip-version-check --no-cache-dir \
-  --target "$task_quality_tools" black==26.12.0 pylint==4.2.0
-poetry run python -m scripts.quality --tools-dir "$task_quality_tools" \
-  --json-output /private/tmp/strat-build-quality.json
+poetry env use python3.11
+poetry install --no-root --with dev
+poetry run python -m scripts.quality --json-output /tmp/strat-build-quality.json
 ```
+
+Installation may require network access. The normal contributor command no
+longer needs an isolated tool bootstrap or `--tools-dir`. That existing option
+remains available for externally provisioned Black/Pylint installations; it is
+not used by CI. Keep temporary tools and evidence outside tracked files.
 
 The shared `scripts/quality.py` command runs the Poetry lock check, Ruff lint
 and format checks, pytest, Git whitespace checks, Black, and both Pylint scopes.
@@ -276,9 +266,19 @@ PR description in the final handoff using the
 Fill it with actual outcomes, check only verified items, and replace all template
 instructions and placeholders. Use the same template when creating a PR.
 
-## Suggested follow-ups
+## Continuous integration
 
-In separate scoped changes, consider pinning Black/Pylint through Poetry and
-adding CI and a convenient contributor command around the shared quality script.
-The [approved pilot](tasks/quality-gate-pilot.md) scopes that follow-up and waits
-until the runner is merged. Preserve both Pylint scopes and the strict threshold.
+[Quality CI](../.github/workflows/quality.yml) installs Poetry 2.1.3 and the
+locked development dependencies on Ubuntu 24.04 with Python 3.11. Pushes, pull
+requests, and manual dispatch run `poetry run python -m scripts.quality` and
+upload its complete JSON report, including failed checks. The job uses the
+script's unchanged policy and exit status; there is no second score parser,
+reduced test selection, or CI-only suppression. The tests use deterministic
+offline inputs; dependency installation still uses the network.
+
+Remote CI results remain unobserved until an actual run is inspected. Local
+checks do not establish remote success. CI does not launch the independent
+Codex review, commit, push, merge, or deploy; those workflow obligations remain
+with the contributor or controller. The [pilot](tasks/quality-gate-pilot.md)
+scopes this integration. Distribution and strict type checking remain separate
+follow-ups.

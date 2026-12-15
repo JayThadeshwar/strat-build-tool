@@ -11,16 +11,16 @@ independent task, planning only for large tasks, test-driven behavior changes,
 and a fresh read-only second-pass review for substantive changes before
 commit/push. Small, low-risk documentation changes may use the documented review
 exception; self-review and relevant checks still apply. The workflow is
-the source of truth for gate commands, scopes, bootstrap, and completion rules.
+the source of truth for gate commands, scopes, provisioning, and completion rules.
 
 ## Setup and current checks
 
-Install Poetry, then run from the repository root:
+Install Poetry 2.1.3 and Python 3.11, then run from the repository root:
 
 ```sh
+poetry env use python3.11
 poetry install --no-root --with dev
-poetry check --lock
-git diff --check
+poetry run python -m scripts.quality
 ```
 
 The checkout is a collection of modules without a configured distributable
@@ -33,8 +33,13 @@ Python 3.11 environment. The supported Python matrix still needs reconciliation
 with dependency requirements; do not infer compatibility from the manifest
 alone. The starter's Python 3.12 pin does not change this project's requirement.
 
-Ruff and pytest are configured; CI is still follow-up work. Run the checks below
-and the workflow's Black/Pylint and review gates before committing and pushing.
+Black 26.12.0 and Pylint 4.2.0 are pinned in the development group with Python
+`>=3.11` markers. Older interpreters omit those tools and cannot run the complete
+gate. Use Python 3.11 for development and CI without inferring library support
+on other versions. The [CI workflow](.github/workflows/quality.yml) runs the same
+shared command on pushes and pull requests and saves its JSON evidence.
+Remote CI success remains unobserved. Complete the separate review gate before
+committing and pushing.
 See [test goals](tests/README.md) for coverage, fixture design,
 and the strict expected-failure policy. The README also has an offline example.
 
@@ -91,12 +96,11 @@ the intended specification for new functionality.
 
 ## Testing and tooling
 
-Poetry, Ruff, and pytest are the configured toolchain. Run:
+The shared command checks Poetry, Ruff, pytest, Git whitespace, Black, and both
+Pylint scopes:
 
 ```sh
-poetry run ruff check .
-poetry run ruff format --check .
-poetry run pytest
+poetry run python -m scripts.quality
 ```
 
 Use synthetic deterministic price series and pytest fixtures. Mock Yahoo Finance
@@ -125,13 +129,11 @@ document any narrowly scoped suppression. Black checks compatibility at line
 length 80 and target `py39`; Ruff remains the formatter. Pylint must score above
 9.5 on both runtime Python and all Python including tests, using identical
 options, with no error/fatal diagnostics. Neither scope nor suppressions may be
-changed just to pass. Black/Pylint require the
-[isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are not yet
-Poetry development dependencies. The workflow's shared `scripts/quality.py`
-command runs the check policy after provisioning. Persistent tool pins,
-contributor command integration, and CI are scoped by the
-[queued pilot](docs/tasks/quality-gate-pilot.md); strict type checking remains
-future work. No mypy, Makefile, or CI behavior is implied here.
+changed just to pass. Poetry provisions Black/Pylint along with Ruff and pytest
+on Python 3.11. The unchanged `scripts/quality.py` owns the policy for contributors,
+CI, and the controller; do not duplicate its commands or score handling in CI.
+See [validation](docs/WORKFLOW.md#validation) for evidence options. Strict type
+checking remains future work.
 
 ## Review and handoff
 
