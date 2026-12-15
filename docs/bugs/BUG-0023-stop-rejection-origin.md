@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0023 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-16 |
 | Component | EventEngine native stop rejection audit |
 | Tested revision | 1595c053cb869a28b78a0dc1f2d2b6fbb46387d1 plus uncommitted Task5B lifecycle integration in event_execution.py |
 | Affected revisions | Local Task5B integration before operation-specific rejection recording, including the initial rejection-preservation fix; published predecessor rejects native commands and is not claimed affected |
@@ -31,7 +31,8 @@ The second independent review found a remaining stop-exit case: pending
 reversal protection overrides the origin of the existing stop whose exit fails.
 The queue stopped on the repeated audit-provenance blocker. After explicit owner
 authorization, the exact case was reproduced and fixed locally at the stop-exit
-operation. Final controller verification and publication remain pending.
+operation. The final quality gate and fresh independent review passed; the fix
+is published in commit b05bcec929086da0c71571341f1ac9bd852f4bd2.
 
 ## Expected behavior and contract
 
@@ -136,7 +137,8 @@ executed target's decision through the existing engine/ledger audit mechanism.
 Keep stop-related failure provenance and genuine-deficit rejection unchanged.
 For the reversal case, record stop-exit funding failures at their
 source with the actual triggering stop rather than inferring the parent from
-pending protection. This is now implemented locally with the regression above.
+pending protection. This is implemented in the published fix with the regression
+above.
 
 ## Regression criteria
 
@@ -156,8 +158,8 @@ pending protection. This is now implemented locally with the regression above.
 
 ## Resolution and verification
 
-- Fix reference: Local changes in `event_execution.py` on the tested predecessor;
-  uncommitted, awaiting controller verification/publication.
+- Fix reference: [b05bcec929086da0c71571341f1ac9bd852f4bd2](https://github.com/JayThadeshwar/strat-build-tool/commit/b05bcec929086da0c71571341f1ac9bd852f4bd2),
+  published on feat-native-stop-execution in [PR #24](https://github.com/JayThadeshwar/strat-build-tool/pull/24).
 - Regression tests: Invalid replacement, target-funding origin and stop-exit
   origin cases named above in `tests/test_native_stops.py`.
 - Checks performed: The native suite had two wrong-parent failures before the
@@ -182,7 +184,8 @@ pending protection. This is now implemented locally with the regression above.
   Pylint9.669168325930464. Both scopes had zero error/fatal diagnostics.
 - Historical review rejection: the second fresh independent review rejected the candidate
   for the pending-reversal stop-exit origin above. Ralph stopped after two
-  normal attempts under its repeated-blocker policy; no final approval exists.
+  normal attempts under its repeated-blocker policy; no final approval existed
+  at that stage.
   The operator then added this unresolved review evidence to the report only;
   those additions were inspected before this authorized implementation follow-up.
 - Second-review follow-up red: `poetry run pytest
@@ -198,10 +201,14 @@ pending protection. This is now implemented locally with the regression above.
 - Second-review follow-up full regression: `poetry run pytest -q --tb=short`
   passed **905 tests**. Changed-file Ruff lint/format and Black compatibility
   checks passed; `git diff --check` passed.
-- Final controller quality gates and a fresh independent review of this final
-  diff are still required. The historical scores/review above do not establish
-  approval of the current candidate; status remains in-progress until publication.
-- Availability: Local working tree only; no commit, push, merge or release claimed.
+- Final controller verification for published commit b05bcec: full shared quality
+  gate passed with **905 tests**, runtime Pylint **9.685840707964601** and full
+  Python Pylint **9.673536933955168**, with zero error/fatal diagnostics.
+  Fresh independent review of the full Task5B diff approved with no findings.
+- [Remote Quality CI](https://github.com/JayThadeshwar/strat-build-tool/actions/runs/49604607538)
+  passed on that published revision.
+- Availability: Fixed and verified on the published PR branch. PR #24 remains
+  unmerged as of this resolution update; no release is claimed.
 
 ## History
 
@@ -218,3 +225,7 @@ pending protection. This is now implemented locally with the regression above.
 - 2026-12-15: Owner authorized the source repair. Reproduced parent 9 versus 2,
   recorded stop-exit failures with the triggering stop's decision, and verified
   the native regressions. Controller verification/review/publication remain pending.
+
+- 2026-12-16: Recorded the published fix reference, final 905-test quality gate,
+  independent review and successful remote CI. Marked the report and index
+  resolved on that revision; retained the earlier reproduction and repair history.

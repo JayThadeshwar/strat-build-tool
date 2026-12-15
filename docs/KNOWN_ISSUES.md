@@ -125,10 +125,11 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   model. End holdings stay marked, not liquidated. External features may still
   contain future information; callbacks are not an execution sandbox.
 - [BUG-0023](bugs/BUG-0023-stop-rejection-origin.md) records a Task5B integration
-  defect where rejections pointed to unrelated target/stop decisions. The local
-  fix preserves lifecycle rejections and records target and stop-exit funding/
-  fill failures with the failed operation's decision; publication and final
-  independent verification remain controller-owned.
+  defect where rejections pointed to unrelated target/stop decisions. The fix
+  preserves lifecycle rejections and records target and stop-exit funding/fill
+  failures with the failed operation's decision. It is resolved in published
+  commit `b05bcec929086da0c71571341f1ac9bd852f4bd2`, with 905 passing tests,
+  independent review approval and successful remote CI; PR #24 is not yet merged.
 - [BUG-0022](bugs/BUG-0022-stop-replacement-close-roundoff.md) records a Task5A
   self-review defect: a rounded reconstructed close could reject valid replacement
   equality. The lifecycle fix uses the exact observed close and is resolved in

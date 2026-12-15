@@ -32,7 +32,7 @@ follow-up work. Feature proposals belong in the [roadmap](../ROADMAP.md).
 | BUG-0020 | [Zero exposure retains holdings and protection](BUG-0020-zero-target-residual-holdings.md) | high | resolved | Event target sizing | 2026-12-15 |
 | BUG-0021 | [Affordable targets and zero-equity exits rejected after short loss](BUG-0021-affordable-cash-target-rejected.md) | high | resolved | Event funding / flat ledger settlement | 2026-12-15 |
 | BUG-0022 | [Reconstructed close rejects valid stop replacement equality](BUG-0022-stop-replacement-close-roundoff.md) | moderate | resolved | Native stop lifecycle submission | 2026-12-15 |
-| BUG-0023 | [Native execution rejection points to an unrelated decision](BUG-0023-stop-rejection-origin.md) | moderate | in-progress | Native stop execution audit; source repair verified locally, controller verification/publication pending | 2026-12-15 |
+| BUG-0023 | [Native execution rejection points to an unrelated decision](BUG-0023-stop-rejection-origin.md) | moderate | resolved | Native stop execution audit | 2026-12-16 |
 
 The collection includes resolved library defects and runner defects reproduced
 during development of new tooling. It is not an exhaustive audit of every
