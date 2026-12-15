@@ -1,5 +1,12 @@
 # Issue #6 Task 6: worked mean-reversion strategy with native stops
 
+Status: implementation and focused verification complete locally on 2026-12-15.
+The [plan evidence](../plans/mean-reversion-stop-strategy.md#local-implementation-evidence)
+records behavioral red/green tests, 445 passing event/stop regressions and the
+successful offline module run. Full quality gates (including both Pylint
+scores), independent review, commit and publication remain controller-owned
+and pending; this status does not substitute for those checks.
+
 ## Approved scope
 
 The owner explicitly approved Ralph implementation on 2026-12-15. Implement

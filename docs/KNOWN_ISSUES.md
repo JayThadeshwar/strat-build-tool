@@ -68,8 +68,9 @@ unit-signal changes.
 - The minimum length is fixed at 200 rows, independent of strategy windows.
   It rejects shorter usable datasets and can accept datasets too short for a
   configured long moving average. Make warm-up requirements explicit.
-- Strategy constructors do not validate short/long ordering or all parameter
-  ranges. The example filters its grid, but custom callers must handle this.
+- The vectorized SMA/EMA constructors do not validate short/long ordering or
+  all parameter ranges. The example filters its grid, but custom callers must
+  handle this.
 - The vectorized engine models exposure and returns, without an order book,
   cash/quantity ledger, slippage, borrow costs, or stop-loss execution. These
   capabilities are future work, not guarantees of the current simulation.
@@ -124,6 +125,12 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   is no margin, borrowing, slippage, liquidity, partial fill, multiasset or FX
   model. End holdings stay marked, not liquidated. External features may still
   contain future information; callbacks are not an execution sandbox.
+- The worked `MeanReversionWithStopLoss` strategy validates its parameters and
+  uses only its bounded completed-close history. It is long-only with a fixed
+  entry-relative stop and no cooldown, trailing stop or take profit. Holding
+  `None` preserves native protection but still permits configured automatic
+  rebalancing. Its synthetic offline example is not a robustness assessment or
+  profitability claim; the shared public 200-row minimum remains unchanged.
 - [BUG-0023](bugs/BUG-0023-stop-rejection-origin.md) records a Task5B integration
   defect where rejections pointed to unrelated target/stop decisions. The local
   fix preserves lifecycle rejections and records target and stop-exit funding/

@@ -24,6 +24,8 @@ accounting flow below.
 | `event_execution.py` | Next-open event scheduling, fee-aware target sizing and native protective stop pricing. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
+| `strategies/mean_reversion_strategy.py` | Long-only completed-close mean reversion emitting typed targets and native entry-relative protection. |
+| `examples/mean_reversion_with_stop.py` | Offline synthetic OHLC demonstration with engine-owned portfolio and audit output. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
 | `metric_math.py` | Shared required-metric calculations and portfolio validation. |
 | `exposure.py` | Shared proportional and fixed cash portfolio construction. |
@@ -202,7 +204,8 @@ Zero does not preserve a prior position. Fractional signals are also allowed.
 The executor multiplies these values by market returns; it has no order book,
 cash ledger, share quantities, slippage, or stop-loss processing.
 
-Both example strategies compare their short and long averages at every row.
+The vectorized SMA/EMA strategies compare their short and long averages at
+every row.
 They output zero on equality. SMA uses full-window rolling means, so its
 warm-up rows remain flat; EMA uses `ewm(span=..., adjust=False)` without the
 same full-window warm-up. These are sustained exposure signals, not isolated
@@ -287,6 +290,30 @@ stake/exposure_mode remain vectorized settings and never rescale event targets.
 Snapshot run metadata records event policies as strings and omits legacy sizing
 fields for event execution. The snapshot bytes/hash and acquisition cache do
 not depend on the execution route.
+
+### Worked mean-reversion event strategy
+
+`MeanReversionWithStopLoss` is separate from the vectorized SMA/EMA classes.
+Each instance retains only a bounded deque of completed closes, including the
+current bar, and computes its SMA after a full window. The
+[README parameter contract](../README.md#offline-mean-reversion-with-native-stops)
+describes its defaults, strict entry threshold and inclusive mean exit.
+The constructor reuses typed target/decision and stop validation, adding only
+the positive long-entry constraint and strategy parameter validation.
+
+The callback emits a positive target plus `EntryRelativeStop` when flat and
+qualifying, a zero target when long at/above the SMA, and otherwise `None`.
+It computes no fills, stop prices, fees or portfolio values and never replaces
+protection just to hold. Engine rebalancing and all stop policies remain
+independent. Stop exits clear stale targets before the close callback; a fresh
+decision can re-enter at the next open without a cooldown. Backtester creates
+fresh indicator/protection state for each configuration and repeated run;
+direct engine callers provide a new strategy instance for each run.
+
+The offline module uses the public 200-row-minimum loader with 240 valid OHLC
+rows and explicit `ON_BAR`. It reads results through `run_portfolios` and
+`run_journals` and prints selected audit records without exporting files.
+It is a worked execution example, not an intrabar-path or robustness model.
 
 ### Event state and audit ledger
 
