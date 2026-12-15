@@ -5,6 +5,11 @@ execution, risk controls, visualization, and walk-forward optimization are in
 the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
 [known issues](KNOWN_ISSUES.md).
 
+Development automation lives separately in `scripts/`: the local
+[Ralph controller](RALPH.md) manages approved task worktrees and quality evidence.
+It is not imported by the backtesting runtime and does not alter the data or
+accounting flow below.
+
 ## Modules and data flow
 
 | Module | Responsibility |

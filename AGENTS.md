@@ -33,6 +33,8 @@ Read-only reviews do not create branches or launch another review. When a review
 is required, tool or auth failures block that gate; finish reviewable local work
 and report the blocker.
 The workflow gives exact scopes, bootstrap requirements, and review commands.
+For an explicitly approved local task queue, use [Ralph](docs/RALPH.md) and the
+[task template](docs/tasks/TEMPLATE.md). Queue automation preserves these gates.
 
 ## Read first
 

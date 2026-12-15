@@ -127,8 +127,11 @@ length 80 and target `py39`; Ruff remains the formatter. Pylint must score above
 options, with no error/fatal diagnostics. Neither scope nor suppressions may be
 changed just to pass. Black/Pylint require the
 [isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are not yet
-Poetry development dependencies. Strict type checking, a single check command,
-and CI are follow-up proposals; no mypy, Makefile, or CI behavior is implied here.
+Poetry development dependencies. The workflow's shared `scripts/quality.py`
+command runs the check policy after provisioning. Persistent tool pins,
+contributor command integration, and CI are scoped by the
+[queued pilot](docs/tasks/quality-gate-pilot.md); strict type checking remains
+future work. No mypy, Makefile, or CI behavior is implied here.
 
 ## Review and handoff
 

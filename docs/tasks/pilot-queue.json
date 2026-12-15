@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "quality-gate",
+      "path": "quality-gate-pilot.md",
+      "branch": "chore-quality-gate",
+      "depends_on": []
+    }
+  ]
+}
