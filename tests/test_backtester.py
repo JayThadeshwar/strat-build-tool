@@ -11,6 +11,7 @@ import yfinance as yf
 
 from backtester import Backtester
 from base_strategy import TradingConfig, TradingStrategy
+from data_models import DataMetadata
 
 
 @pytest.fixture(autouse=True)
@@ -375,3 +376,48 @@ def test_all_failed_grid_retains_failure_details(
     empty = backtester.run_backtest(ControlledStrategy, [])
     assert empty.attrs["attempted"] == empty.attrs["failed"] == 0
     assert empty.attrs["failures"] == []
+
+
+def test_frequency_context_reaches_custom_executor_without_attrs() -> None:
+    """Apply the grid factor when a custom executor supplies legacy columns."""
+    runner = Backtester(
+        "EXAMPLE",
+        "2024-01-01",
+        "2025-01-01",
+        1000,
+        1000,
+        0,
+        ["sortino_ratio", "calmar_ratio"],
+        metadata=DataMetadata(interval="weekly"),
+        periods_per_year=52,
+    )
+    result = runner.run_backtest(ControlledStrategy, [{"direction": 1}])
+    assert result.attrs["succeeded"] == 1
+    # Returns [-.01, .02, .01] have mean .02/3, sample variance .0007/3,
+    # ending equity 1019.898, and drawdown .01 from initial capital.
+    annual = 0.02 / 3 * 52
+    assert result.iloc[0].to_dict() == pytest.approx(
+        {
+            "direction": 1,
+            "total_return": 0.019898,
+            "annual_return": annual,
+            "sharpe_ratio": (annual - 0.02) / math.sqrt(0.0007 / 3 * 52),
+            "max_drawdown": -0.01,
+            "sortino_ratio": 0,
+            "calmar_ratio": annual / 0.01,
+        }
+    )
+
+
+def test_custom_executor_cannot_bypass_missing_frequency_assumption() -> None:
+    """Record a failed grid even if the custom executor ignores configuration."""
+    runner = Backtester(
+        "EXAMPLE",
+        "2024-01-01",
+        "2025-01-01",
+        metadata=DataMetadata(interval="weekly"),
+    )
+    result = runner.run_backtest(ControlledStrategy, [{"direction": 1}])
+    assert result.empty
+    assert result.attrs["failed"] == 1
+    assert "periods_per_year" in result.attrs["failures"][0]["error"]

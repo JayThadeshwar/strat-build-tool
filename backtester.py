@@ -15,16 +15,19 @@ import yfinance as yf
 
 from base_strategy import TradingConfig, TradingStrategy, resolve_instrument
 from data_models import DataMetadata, Instrument
+from metric_math import resolve_annualization
 from performance import PerformanceAnalyzer
 
 
 class Backtester:
-    """Evaluate daily single-instrument grids against one owned snapshot.
+    """Evaluate single-instrument grids against one owned snapshot.
 
     A keyword-only price_data frame takes precedence over ticker/start/end and
     is copied at construction, then validated lazily. Optional Instrument and
     DataMetadata models describe the input without changing execution. Existing
     positional Yahoo calls retain their order and defaults.
+    periods_per_year explicitly selects annualization; declared non-daily
+    intervals require it. Absent/daily context retains legacy 252 when omitted.
     """
 
     def __init__(
@@ -41,6 +44,7 @@ class Backtester:
         price_data: Optional[pd.DataFrame] = None,
         instrument: Optional[Instrument] = None,
         metadata: Optional[DataMetadata] = None,
+        periods_per_year: Optional[float] = None,
     ):
         self._provided_data = (
             price_data.copy(deep=True) if price_data is not None else None
@@ -61,6 +65,7 @@ class Backtester:
             transaction_cost_bps=commission * 10000,
             stake=stake,
             exposure_mode=exposure_mode,
+            periods_per_year=periods_per_year,
         )
         self.last_failures: List[Dict[str, Any]] = []
         self.refresh_data()
@@ -71,6 +76,7 @@ class Backtester:
             commission,
             optional_metrics=optional_metrics,
             exposure_mode=exposure_mode,
+            periods_per_year=periods_per_year,
         )
 
     def refresh_data(self) -> None:
@@ -226,6 +232,9 @@ class Backtester:
                 "initial_capital": self.analyzer.config.initial_capital,
                 "risk_free_rate": self.analyzer.config.risk_free_rate,
                 "optional_metrics": list(self.analyzer.optional_metrics),
+                "periods_per_year": None,
+                "interval": self.metadata.interval,
+                "annualization_legacy_default": None,
             },
         }
 
@@ -240,6 +249,14 @@ class Backtester:
 
                 # Load data and execute trades
                 snapshot = self._get_price_snapshot()
+                run_record["analysis_settings"].update(
+                    interval=self.metadata.interval
+                )
+                settings = resolve_annualization(
+                    self.config.periods_per_year,
+                    interval=self.metadata.interval,
+                )
+                run_record["analysis_settings"].update(settings)
                 symbol = (
                     self.instrument.symbol.strip().upper()
                     if self.instrument
@@ -250,7 +267,29 @@ class Backtester:
                 )
                 strategy.execute_trades()
 
+                # Custom executors may not attach context. Preserve recorded
+                # assumptions and reject disagreement with this grid's factor.
+                recorded = strategy.portfolio.attrs.get("analysis_settings")
+                resolve_annualization(
+                    settings["periods_per_year"],
+                    interval=self.metadata.interval,
+                    recorded=recorded,
+                )
+                strategy.portfolio.attrs["analysis_settings"] = (
+                    resolve_annualization(
+                        None, interval=self.metadata.interval, recorded=recorded
+                    )
+                    if recorded and "periods_per_year" in recorded
+                    else dict(settings)
+                )
+
                 # Analyze performance
+                run_record["analysis_settings"].update(
+                    resolve_annualization(
+                        self.analyzer.config.periods_per_year,
+                        recorded=strategy.portfolio.attrs["analysis_settings"],
+                    )
+                )
                 metrics = self.analyzer.analyze(strategy.portfolio)
                 collisions = sorted(params.keys() & metrics.keys())
                 if collisions:

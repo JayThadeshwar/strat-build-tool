@@ -32,7 +32,8 @@ class DataMetadata:
     """Optional string labels; unknown fields remain None.
 
     Source, interval, timezone, and price basis are descriptive, without
-    adjusting prices, changing annualization, or establishing provider facts.
+    adjusting prices or establishing provider facts. Interval never selects an
+    annualization factor; non-daily labels require an explicit analysis setting.
     """
 
     source: Optional[str] = None

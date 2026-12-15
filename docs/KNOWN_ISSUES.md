@@ -52,7 +52,7 @@ unit-signal changes.
 
 | Finding and evidence | Consequence and follow-up |
 | --- | --- |
-| Annualization is fixed at 252 observations; annual return is arithmetic mean times 252. | Intraday and other frequencies do not have correct annualization automatically. Define frequency and return conventions before extending data support. |
+| Annualization uses an explicit observations-per-year factor, with legacy 252 for daily/absent context only; annual return remains arithmetic. | Callers own sampling regularity and factor selection. Calendar inference, irregular/missing-session correction, and resampling remain unsupported. |
 | `avg_trade_return` averages returns on modeled exposure-change rows; `win_ratio` counts positive-return rows. | These are not completed-trade profitability statistics. Preserve accurate descriptions until a trade ledger is implemented. |
 | The first row's zero return participates in statistics. | Results depend on that explicit observation convention; preserve it or document future compatibility changes. |
 
@@ -107,7 +107,8 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 
 ## Remaining orchestration and library limitations
 
-- Daily single-instrument DataFrame input is supported in strategies and grids,
+- Single-instrument DataFrame input is supported in strategies and grids,
+  including regular non-daily inputs with an explicit annualization factor,
   with optional OHLCV, scalar features, and descriptive metadata. Optional market
   cells remain unvalidated in the frame; consuming strategies own their feature
   requirements. Typed bars reject malformed numeric values when consumed.
@@ -115,7 +116,8 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   execution, and generic dtype-restoring CSV readers remain outside this API.
 - Lazy immutable bars do not enable event dispatch or intrabar execution.
   Availability and fill timing still need a separate contract; OHLC alone does
-  not determine the path within a bar. Metadata does not change annualization.
+  not determine the path within a bar. Interval metadata never selects a factor;
+  declared non-daily or unrecognized intervals require an explicit assumption.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.

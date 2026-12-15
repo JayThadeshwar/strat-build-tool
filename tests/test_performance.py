@@ -1,10 +1,15 @@
 """Check performance metrics against small, independently computed examples."""
 
 import math
+from dataclasses import asdict
+from typing import Optional
 
 import pandas as pd
 import pytest
 
+from backtester import Backtester
+from base_strategy import TradingConfig
+from metric_math import calculate_required_metrics
 from performance import PerformanceAnalyzer
 
 
@@ -672,3 +677,176 @@ def test_fixed_cash_average_trade_return_ignores_equity_fraction_drift(
     metrics = analyzer.analyze(portfolio)
 
     assert metrics["avg_trade_return"] == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize(
+    "factor,annual",
+    [(252, 5.04), (365, 7.30), (52, 1.04), (19656, 393.12), (0.5, 0.01)],
+)
+def test_explicit_frequency_formulas(
+    mixed_portfolio: pd.DataFrame, factor: float, annual: float
+) -> None:
+    """Pin annualized metrics to independent sample and downside variances."""
+    analyzer = PerformanceAnalyzer(
+        100,
+        50,
+        0,
+        ["sortino_ratio", "calmar_ratio", "win_ratio", "avg_trade_return"],
+        periods_per_year=factor,
+    )
+    expected = {
+        "total_return": 0.0296,
+        "annual_return": annual,
+        "volatility": math.sqrt(0.037 * factor),
+        "sharpe_ratio": (annual - 0.02) / math.sqrt(0.037 * factor),
+        "max_drawdown": -0.28,
+    }
+    assert calculate_required_metrics(
+        mixed_portfolio, 100, 0.02, periods_per_year=factor
+    ) == pytest.approx(expected)
+    expected.update(
+        sortino_ratio=(annual - 0.02) / math.sqrt(0.005 * factor),
+        calmar_ratio=annual / 0.28,
+        win_ratio=0.4,
+        avg_trade_return=0.2 / 3,
+    )
+    assert analyzer.analyze(mixed_portfolio) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "factor", [True, False, "52", 0, -1, math.nan, math.inf, -math.inf, 1j]
+)
+def test_invalid_frequency_rejected_at_all_entry_points(
+    mixed_portfolio: pd.DataFrame, factor: object
+) -> None:
+    """Reject invalid factors consistently, including recorded portfolio values."""
+    for constructor in (
+        lambda: TradingConfig(periods_per_year=factor),
+        lambda: PerformanceAnalyzer(100, 100, 0, periods_per_year=factor),
+        lambda: Backtester(periods_per_year=factor),
+        lambda: calculate_required_metrics(
+            mixed_portfolio, 100, 0.02, periods_per_year=factor
+        ),
+    ):
+        with pytest.raises(ValueError, match="periods_per_year"):
+            constructor()
+    mixed_portfolio.attrs["analysis_settings"] = {"periods_per_year": factor}
+    with pytest.raises(ValueError, match="periods_per_year"):
+        PerformanceAnalyzer(100, 100, 0).analyze(mixed_portfolio)
+
+
+@pytest.mark.parametrize("interval", [None, "1d", "daily", " DAILY "])
+def test_daily_or_absent_context_retains_default(
+    mixed_portfolio: pd.DataFrame, interval: Optional[str]
+) -> None:
+    """Only documented daily vocabulary permits the legacy default."""
+    mixed_portfolio.attrs["analysis_settings"] = {"interval": interval}
+    assert PerformanceAnalyzer(100, 100, 0).analyze(mixed_portfolio)[
+        "annual_return"
+    ] == pytest.approx(5.04)
+
+
+@pytest.mark.parametrize("interval", ["5m", "1wk", "unknown", ""])
+def test_nondaily_context_requires_explicit_or_recorded_factor(
+    mixed_portfolio: pd.DataFrame, interval: str
+) -> None:
+    """Never infer a market calendar from interval labels."""
+    mixed_portfolio.attrs["analysis_settings"] = {"interval": interval}
+    analyzer = PerformanceAnalyzer(100, 100, 0)
+    with pytest.raises(ValueError, match="periods_per_year"):
+        analyzer.analyze(mixed_portfolio)
+    with pytest.raises(ValueError, match="periods_per_year"):
+        analyzer.compare_stakes(mixed_portfolio, [50])
+    assert PerformanceAnalyzer(100, 100, 0, periods_per_year=52).analyze(
+        mixed_portfolio
+    )["annual_return"] == pytest.approx(1.04)
+    mixed_portfolio.attrs["analysis_settings"]["periods_per_year"] = 365
+    assert analyzer.analyze(mixed_portfolio)["annual_return"] == pytest.approx(
+        7.30
+    )
+
+
+def test_factor_precedence_and_stake_context_are_pure(
+    mixed_portfolio: pd.DataFrame,
+) -> None:
+    """Inherit per call, preserve inputs, and reject conflicting replays."""
+    mixed_portfolio.attrs["analysis_settings"] = {
+        "interval": "weekly",
+        "periods_per_year": 52,
+        "annualization_legacy_default": False,
+    }
+    original = mixed_portfolio.copy(deep=True)
+    analyzer = PerformanceAnalyzer(
+        100, 100, 0, ["sortino_ratio", "calmar_ratio"]
+    )
+    config = asdict(analyzer.config)
+    comparison = analyzer.compare_stakes(mixed_portfolio, [0, 50, 100])
+    assert comparison["annual_return"].tolist() == pytest.approx(
+        [0, 0.52, 1.04]
+    )
+    assert comparison.iloc[1]["sortino_ratio"] == pytest.approx(
+        0.50 / math.sqrt(0.00125 * 52)
+    )
+    assert comparison.iloc[1]["calmar_ratio"] == pytest.approx(0.52 / 0.145)
+    matching = PerformanceAnalyzer(100, 100, 0, periods_per_year=52)
+    assert matching.analyze(mixed_portfolio)["annual_return"] == pytest.approx(
+        1.04
+    )
+    conflicting = PerformanceAnalyzer(100, 100, 0, periods_per_year=252)
+    with pytest.raises(ValueError, match="conflict"):
+        conflicting.analyze(mixed_portfolio)
+    with pytest.raises(ValueError, match="conflict"):
+        conflicting.compare_stakes(mixed_portfolio, [50])
+    assert analyzer.config.periods_per_year is None
+    assert asdict(analyzer.config) == config
+    pd.testing.assert_frame_equal(mixed_portfolio, original)
+    assert mixed_portfolio.attrs == original.attrs
+    legacy = mixed_portfolio.copy(deep=True)
+    legacy.attrs.clear()
+    assert analyzer.analyze(legacy)["annual_return"] == pytest.approx(5.04)
+
+
+@pytest.mark.parametrize(
+    "returns,equity,annual,drawdown",
+    [
+        ([0.1], [110], 5.2, 0),
+        ([0, 0], [100, 100], 0, 0),
+        ([0, -0.1, 0.2], [100, 90, 108], 52 / 30, -0.1),
+    ],
+)
+def test_frequency_preserves_small_sample_rules(
+    returns: list, equity: list, annual: float, drawdown: float
+) -> None:
+    """Preserve zero denominators and sparse downside at nondefault frequency."""
+    portfolio = pd.DataFrame(
+        {
+            "strategy_returns": returns,
+            "portfolio_value": equity,
+            "position": [1.0] * len(returns),
+        }
+    )
+    metrics = PerformanceAnalyzer(
+        100, 100, 0, ["sortino_ratio", "calmar_ratio"], periods_per_year=52
+    ).analyze(portfolio)
+    assert metrics["annual_return"] == pytest.approx(annual)
+    assert metrics["sortino_ratio"] == 0
+    assert metrics["max_drawdown"] == pytest.approx(drawdown)
+    if drawdown == 0:
+        assert metrics["calmar_ratio"] == 0
+        assert metrics["volatility"] == 0
+        assert metrics["sharpe_ratio"] == 0
+
+
+def test_frequency_overflow_is_rejected() -> None:
+    """A finite factor must still produce finite annualized results."""
+    portfolio = pd.DataFrame(
+        {
+            "strategy_returns": [2.0, 2.0],
+            "portfolio_value": [300.0, 900.0],
+            "position": [1.0, 1.0],
+        }
+    )
+    with pytest.raises(ValueError, match="finite"):
+        PerformanceAnalyzer(100, 100, 0, periods_per_year=1e308).analyze(
+            portfolio
+        )
