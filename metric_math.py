@@ -1,10 +1,75 @@
 """Shared validation and metrics for realized portfolio returns."""
 
 import math
-from typing import Dict
+from numbers import Real
+from typing import Any, Dict, Mapping, Optional, TypedDict
 
 import numpy as np
 import pandas as pd
+
+
+class AnnualizationSettings(TypedDict):
+    """Effective analysis assumptions stored in portfolio/run metadata."""
+
+    periods_per_year: float
+    interval: Optional[str]
+    annualization_legacy_default: bool
+
+
+def validate_periods_per_year(value: float) -> float:
+    """Return a finite positive real factor, rejecting bools and coercion."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, Real)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError("periods_per_year must be a finite positive number")
+    return float(value)
+
+
+def resolve_annualization(
+    periods_per_year: Optional[float],
+    *,
+    interval: Optional[str] = None,
+    recorded: Optional[Mapping[str, Any]] = None,
+) -> AnnualizationSettings:
+    """Resolve explicit, recorded, then legacy daily analysis assumptions.
+
+    Only absent intervals or stripped, case-insensitive '1d'/'daily' labels
+    permit the legacy 252 default. Labels never select a market calendar.
+    An explicit factor must match a recorded factor. Inputs are not modified.
+    """
+    recorded = {} if recorded is None else recorded
+    interval = recorded.get("interval", interval)
+    inherited = None
+    if "periods_per_year" in recorded:
+        inherited = validate_periods_per_year(recorded["periods_per_year"])
+    legacy = False
+    if periods_per_year is not None:
+        factor = validate_periods_per_year(periods_per_year)
+        if inherited is not None and factor != inherited:
+            raise ValueError(
+                "Explicit periods_per_year conflicts with portfolio"
+            )
+    elif inherited is not None:
+        factor = inherited
+        legacy = recorded.get("annualization_legacy_default", False)
+    else:
+        if interval is not None and (
+            not isinstance(interval, str)
+            or interval.strip().lower() not in ("1d", "daily")
+        ):
+            raise ValueError(
+                f"Explicit periods_per_year required for interval {interval!r}"
+            )
+        factor = 252.0
+        legacy = True
+    return {
+        "periods_per_year": factor,
+        "interval": interval,
+        "annualization_legacy_default": legacy,
+    }
 
 
 def validate_portfolio(portfolio: pd.DataFrame, initial_capital: float) -> None:
@@ -52,22 +117,28 @@ def calculate_required_metrics(
     portfolio: pd.DataFrame,
     initial_capital: float,
     risk_free_rate: float,
+    *,
+    periods_per_year: float = 252,
 ) -> Dict[str, float]:
     """Calculate finite metrics on validated returns and actual equity.
 
-    Annualization uses 252 observations and arithmetic mean returns.
+    Annualization uses explicit observations per year (default 252) and
+    arithmetic mean returns; risk_free_rate remains an annual rate.
     Sample volatility is zero with fewer than two observations. Drawdown
     includes initial capital in the running peak, including on the first row.
     """
+    periods_per_year = validate_periods_per_year(periods_per_year)
     validate_portfolio(portfolio, initial_capital)
     if not math.isfinite(risk_free_rate):
         raise ValueError("risk_free_rate must be finite")
     returns = portfolio["strategy_returns"].astype(float)
     equity = portfolio["portfolio_value"].to_numpy(dtype=float)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        annual_return = float(returns.mean() * 252)
+        annual_return = float(returns.mean() * periods_per_year)
         volatility = (
-            float(returns.std() * np.sqrt(252)) if len(returns) > 1 else 0.0
+            float(returns.std() * np.sqrt(periods_per_year))
+            if len(returns) > 1
+            else 0.0
         )
         peak = np.maximum.accumulate(np.maximum(equity, initial_capital))
         metrics = {

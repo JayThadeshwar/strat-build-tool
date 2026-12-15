@@ -13,7 +13,12 @@ import yfinance as yf
 
 from data_models import DataMetadata, Instrument, OHLCVBar
 from exposure import allocate_portfolio
-from metric_math import calculate_required_metrics, validate_portfolio
+from metric_math import (
+    calculate_required_metrics,
+    resolve_annualization,
+    validate_periods_per_year,
+    validate_portfolio,
+)
 
 # Set up logging
 logging.basicConfig(
@@ -24,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 def iter_bars(data: pd.DataFrame) -> Iterator[OHLCVBar]:
-    """Lazily convert an owned, normalized daily frame into immutable bars.
+    """Lazily convert an owned, normalized frame into immutable bars.
 
     Args:
         data: Chronologically sorted frame from load_data, with a date index.
@@ -72,13 +77,18 @@ def resolve_instrument(
 
 @dataclass
 class TradingConfig:
-    """Simulation settings with proportional or fixed-cash exposure."""
+    """Simulation settings with proportional or fixed-cash exposure.
+
+    periods_per_year is an optional positive observation count for annualizing
+    returns. None permits legacy 252 only with absent or daily interval context.
+    """
 
     initial_capital: float = 100000.0  # Starting capital
     transaction_cost_bps: float = 0.1  # Cost per trade in basis points
     risk_free_rate: float = 0.02  # Annual risk-free rate for Sharpe ratio
     stake: Optional[float] = None  # None allocates all initial capital.
     exposure_mode: str = "proportional"
+    periods_per_year: Optional[float] = None
 
     def __post_init__(self) -> None:
         self.validate()
@@ -101,6 +111,8 @@ class TradingConfig:
             )
         if not isfinite(self.risk_free_rate):
             raise ValueError("risk_free_rate must be finite")
+        if self.periods_per_year is not None:
+            validate_periods_per_year(self.periods_per_year)
         if self.exposure_mode not in ("proportional", "fixed_cash"):
             raise ValueError(
                 "exposure_mode must be 'proportional' or 'fixed_cash'"
@@ -134,7 +146,7 @@ class TradingStrategy:
         instrument: Optional[Instrument] = None,
         metadata: Optional[DataMetadata] = None,
     ) -> None:
-        """Load daily OHLCV/features from a DataFrame or Yahoo Finance.
+        """Load OHLCV/features from a DataFrame or daily Yahoo Finance data.
 
         Args:
             price_data: Entire frame with datetime date and required close.
@@ -321,6 +333,9 @@ class TradingStrategy:
             raise ValueError("No price data loaded")
         self.config.validate()
         prices = self.price_data["close"]
+        analysis_settings = resolve_annualization(
+            self.config.periods_per_year, interval=self.metadata.interval
+        )
         if (
             prices.empty
             or not pd.api.types.is_numeric_dtype(prices.dtype)
@@ -368,6 +383,7 @@ class TradingStrategy:
         for column in accounting:
             portfolio[column] = accounting[column]
         validate_portfolio(portfolio, self.config.initial_capital)
+        portfolio.attrs["analysis_settings"] = analysis_settings
         self.portfolio = portfolio
         self.metrics = {}
 
@@ -376,10 +392,16 @@ class TradingStrategy:
         if self.portfolio.empty:
             raise ValueError("No portfolio data available")
         self.config.validate()
+        settings = resolve_annualization(
+            self.config.periods_per_year,
+            interval=self.metadata.interval,
+            recorded=self.portfolio.attrs.get("analysis_settings"),
+        )
         metrics = calculate_required_metrics(
             self.portfolio,
             self.config.initial_capital,
             self.config.risk_free_rate,
+            periods_per_year=settings["periods_per_year"],
         )
         metrics["cumulative_return"] = metrics.pop("total_return")
         self.metrics = metrics

@@ -41,7 +41,7 @@ flowchart LR
     L --> G
 ```
 
-The public grid runner accepts ticker/dates or a single-instrument daily
+The public grid runner accepts ticker/dates or a single-instrument
 DataFrame. A supplied frame takes precedence, even if invalid; dates describe
 the request without filtering that frame. Construction captures a deep copy
 before lazy validation, so later caller edits do not change selected input.
@@ -73,18 +73,19 @@ replacement-data setter.
 ## Configuration and input
 
 `TradingConfig` defaults to `initial_capital=100000.0`,
-`transaction_cost_bps=0.1`, annual `risk_free_rate=0.02`, `stake=None`, and
-`exposure_mode="proportional"`. A missing stake means initial capital. Capital
-must be finite and positive; stake must be finite and between zero and capital;
+`transaction_cost_bps=0.1`, annual `risk_free_rate=0.02`, `stake=None`,
+`exposure_mode="proportional"`, and `periods_per_year=None`. A missing stake means
+initial capital. Capital must be finite and positive; stake must be finite and between zero and capital;
 costs must be finite and nonnegative; the annual risk-free rate must be finite.
 Valid modes are `proportional` and `fixed_cash`.
 One basis point is `0.0001` as a return fraction.
 
 `Backtester(ticker=None, start=None, end=None, initial_cash=100000.0,
 stake=50000.0, commission=0.001, optional_metrics=None, *,
-exposure_mode="proportional", price_data=None, instrument=None, metadata=None)`
-forwards stake and mode into execution and analysis configuration. It converts
-commission to basis points with `commission * 10000`. Its default commission
+exposure_mode="proportional", price_data=None, instrument=None, metadata=None,
+periods_per_year=None)`
+forwards stake, mode, and factor into execution and analysis configuration.
+It converts commission to basis points with `commission * 10000`. Its default commission
 means 10 basis points, unlike the direct config's 0.1 basis points.
 
 The modes share delayed signals and proportional fees but allocate differently:
@@ -151,7 +152,8 @@ Without explicit metadata, Yahoo loads record source `yfinance`, interval `1d`,
 and price basis `adjusted`; supplied input leaves fields unknown. DataFrame attrs
 are not interpreted. Generated provider facts are exported separately and cannot
 be overwritten by caller descriptions. Metadata does not change accounting,
-prices, timezone, currency, or annualization; this increment supports daily data.
+prices, timezone, or currency. Interval labels constrain whether the legacy
+annualization default is allowed; they never select a factor or calendar.
 
 ### Lazy bars
 
@@ -225,7 +227,8 @@ After fixed cash equity reaches zero, only flat rows with zero PnL are accepted.
 ## Metric definitions
 
 `PerformanceAnalyzer(initial_cash, stake, commission, optional_metrics=None,
-*, risk_free_rate=0.02, exposure_mode="proportional")` validates configuration and optional metric names.
+*, risk_free_rate=0.02, exposure_mode="proportional", periods_per_year=None)`
+validates configuration and optional metric names.
 `analyze(portfolio)` consumes actual `strategy_returns` and `portfolio_value`.
 It does not scale returns by stake or charge commission again. It rejects empty
 or invalid portfolios. Required columns are `strategy_returns`,
@@ -233,16 +236,36 @@ or invalid portfolios. Required columns are `strategy_returns`,
 inconsistent with compounded returns and initial capital are rejected. Equity
 consistency uses relative tolerance 1e-9 and absolute tolerance 1e-8.
 
+`periods_per_year` accepts finite positive real numbers, including fractional
+values, but rejects booleans, strings, zero, negatives, NaN, and infinity.
+`metric_math.validate_periods_per_year` owns validation, and
+`resolve_annualization` owns precedence. With no configured/recorded factor,
+only absent interval context or stripped case-insensitive `1d`/`daily` permits
+252. Any other declared label requires an explicit factor; no calendar is
+inferred.
+Execution records the effective factor, original interval label, and boolean
+`annualization_legacy_default` in `portfolio.attrs["analysis_settings"]`, without
+adding result or portfolio columns. Config retains None when the factor was
+omitted.
+
+Standalone analysis prefers an explicit analyzer factor, then the recorded
+portfolio factor, then the same daily/absent default. Explicit/recorded conflicts
+raise `ValueError`, including in stake comparisons. Resolution does not mutate
+analyzer config or source attrs. Comparisons copy context to each rebuilt frame.
+The core `calculate_required_metrics(..., *, periods_per_year=252)` takes a
+resolved factor; it does not inspect attrs. Strategy metrics resolve their config
+against recorded context, preventing silent replay under a changed factor.
+
 Let `r` be actual `strategy_returns`, `V` be `portfolio_value`, and `rf` be the
-annual risk-free rate. Annualization is fixed at 252 periods. The initial zero
-return participates in the mean and standard deviation. Standard deviation is
+annual risk-free rate. Let `P` be the effective observations per year. The
+initial zero return participates in the mean and standard deviation. Standard deviation is
 the sample statistic; fewer than two observations gives zero volatility.
 
 | Metric | Calculation |
 | --- | --- |
 | `total_return` | Last `V / initial_cash - 1`. |
-| `annual_return` | `mean(r) * 252`; arithmetic annualization, not CAGR. |
-| `volatility` | Sample `std(r) * sqrt(252)`. |
+| `annual_return` | `mean(r) * P`; arithmetic annualization, not CAGR. |
+| `volatility` | Sample `std(r) * sqrt(P)`. |
 | `sharpe_ratio` | `(annual_return - rf) / volatility`, or zero for zero volatility. |
 | `max_drawdown` | Minimum `V / running_peak - 1`, with initial capital included in the peak. |
 | `sortino_ratio` (optional) | Excess annual return divided by annualized sample standard deviation of negative `r`; zero with fewer than two negative observations or zero denominator. |
@@ -256,7 +279,11 @@ external fixed cash portfolios it reconstructs cash notional from position times
 prior equity, so changes in the equity fraction alone do not count as trades.
 Numerically close exposures are treated as unchanged. Short histories and zero allocation yield finite metrics
 under the zero-denominator convention. Other sampling frequencies do not
-receive automatic annualization adjustment.
+receive automatic annualization adjustment. Regular weekly/intraday inputs can
+use an explicit factor (examples in the README). The caller owns sampling
+regularity; resampling, calendars, holidays, and missing/irregular-session
+correction remain outside scope. The initial zero and annual risk-free-rate
+subtraction are unchanged.
 
 `TradingStrategy.calculate_metrics()` and the analyzer share required-metric
 calculations through `metric_math.py`. The strategy preserves its existing
@@ -320,8 +347,9 @@ does not return individual portfolios.
 - `save_backtest_results(results, strategy_name, output_dir="backtest_results")`
   writes `{ticker}_{strategy_name}_backtest.csv` without an index.
 - `TradingStrategy.save_results(output_dir="results")` writes `portfolio.csv`
-  with the date index and `metrics.csv` from `self.metrics`. Call
-  `calculate_metrics()` first when using this path.
+  with the date index and `metrics.csv` from `self.metrics`. CSV does not retain
+  portfolio attrs; preserve analysis settings separately for standalone replay.
+  Call `calculate_metrics()` first when using this path.
 - Both writers create the target directory, skip empty input, and overwrite
   matching filenames. They do not isolate artifacts by run ID.
 - `main.py` runs the example grids, saves summaries, and compares the first
@@ -354,8 +382,10 @@ source/provider/version/options, the CSV filename and hash, instrument/metadata
 via `dataclasses.asdict`, ordered column/dtype descriptions,
 and runs since the current snapshot was acquired. Runs include strategy name,
 parameter grid, execution configuration, analyzer capital/risk-free rate/optional
-metrics, and outcome attributes. These artifacts preserve the supplied input
-and recorded settings; they do not guarantee future provider downloads or
+metrics, effective `periods_per_year`, interval, `annualization_legacy_default`,
+and outcome attributes. Factor/origin are null if initial resolution was never
+reached or failed; outcome failures explain unsuccessful configurations. These
+artifacts preserve the supplied input and recorded settings; they do not guarantee future provider downloads or
 cross-version calculations will match. Preserve both files with important
 results. Yahoo exports separately record `provider_options.auto_adjust=true`,
 `provider_interval=1d`, and `provider_price_basis=adjusted`. Supplied-data exports

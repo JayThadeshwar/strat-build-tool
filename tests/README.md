@@ -31,6 +31,7 @@ import path for the current flat module layout.
 | `test_execution.py` | Preserve delayed exposure, entry/reversal/exit costs, and compounding; require loaded prices. | Prescribed signals isolate execution from indicators. A 10% rise/fall and 10-basis-point fee produce literal expected returns and a hand-computed ending value. |
 | `test_strategies.py` | Protect SMA warm-up, EMA initialization, long/short/flat exposure, index alignment, and causality. | Rising, falling, and constant prices have predictable outcomes. Changing only future prices must leave earlier signals unchanged. |
 | `test_performance.py` | Protect documented return, risk, drawdown, and optional-metric definitions; handle flat portfolios and invalid requests. | A five-row portfolio has independently calculated mean, sample variance, peak drawdown, and position-change returns. Partial/zero allocation cases verify consistent compounding and pure stake comparisons. |
+| `test_frequency.py` | Propagate explicit annualization and preserve accounting/provenance. | 200-row fee/equity examples in both modes, legacy/explicit 252 parity, non-daily rejection, exact CSV bytes/hash, and JSON settings replay. |
 | `test_data_loading.py` | Protect inputs, missing-OHL warnings, frozen models, validation boundaries, explicit adjusted prices, and provider normalization/errors. | Tests exercise 199/200 rows and missing values below, at, and above 5%; fake responses cover flat/MultiIndex columns and verify `auto_adjust=True`. |
 | `test_cli.py` | Select exposure mode, expose truthful exit status, and save one input snapshot. | Offline fakes cover full/partial/failed grids, result and snapshot export errors, real `__main__` exit codes, help, mode forwarding, and snapshot paths/hash reporting. |
 | `test_backtester.py` | Preserve parameter forwarding, ranking, failure reports, accounting integration, and CSV exports. | Controlled portfolios supply independent expectations; partial/all-failed grids preserve failure details; exports use temporary directories. |
@@ -77,7 +78,11 @@ the modes, verify source/target reconstruction for comparisons, and reject
 fixed cash exposure that exceeds prior equity.
 
 The first portfolio row is a zero-return starting observation and is included
-in the 252-period arithmetic annualization convention. Undefined sample
+in arithmetic annualization (legacy default 252). Frequency tests pin annual
+returns for 252/365/52/19656 and fractional factors using independent sample
+variance .037 and downside variance .005. They cover invalid factors, daily
+vocabulary, recorded-factor precedence/conflicts, per-call purity, nondefault
+small-sample conventions, and overflow rejection. Undefined sample
 volatility (fewer than two observations) and ratios with zero denominators
 return zero. Sparse Sortino uses this same rule for negative observations.
 Tests verify the agreed conventions; they do not claim those ratios are

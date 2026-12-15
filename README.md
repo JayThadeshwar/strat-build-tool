@@ -9,7 +9,7 @@ checkout. Production trading is a future direction.
 ## Current capabilities
 
 - Load Yahoo Finance adjusted daily OHLC with provider volume, or supply a
-  single-instrument daily pandas DataFrame to a strategy or parameter grid.
+  single-instrument pandas DataFrame to a strategy or parameter grid.
   Retain custom columns and descriptive metadata in the shared price snapshot.
 - Iterate normalized data lazily as immutable OHLCV bars; execution remains
   vectorized.
@@ -20,6 +20,8 @@ checkout. Production trading is a future direction.
 - Calculate total return, annual return, Sharpe ratio, maximum drawdown, and
   volatility through `PerformanceAnalyzer`. Optional metrics are Sortino ratio,
   win ratio, average trade return, and Calmar ratio.
+- Select explicit observations per year for regular daily, weekly, or intraday
+  metrics; omitted factors retain legacy 252 only for daily/absent context.
 - Print comparisons and export CSV files. The grid result table includes four
   required metrics and requested optional metrics; it omits volatility.
 
@@ -156,8 +158,51 @@ close fail when consumed. Bar iteration preserves timestamp precision/timezone
 and constructs only consumed rows. It does not dispatch `on_bar`, define bar
 availability or fills, or provide file streaming. Mutable nested feature objects
 are outside the isolation contract. Metadata is descriptive: labels do not
-change prices, currencies, or the existing 252-period metrics. Daily inputs
-remain the supported scope.
+change prices or currencies, or select an annualization factor. Regular
+non-daily inputs require an explicit factor as described below.
+
+## Frequency-aware analysis
+
+Set `periods_per_year=` on `TradingConfig`, or as a keyword-only argument to
+`Backtester` and `PerformanceAnalyzer`. It must be a finite positive real number
+(not a boolean or string). Omission is distinct from explicit 252: absent
+interval metadata, `1d`, and `daily` use the legacy 252 default (labels are
+stripped and case-insensitive). Every other declared interval requires an
+explicit factor. The interval never selects a market calendar.
+
+For example, weekly input uses
+`TradingConfig(periods_per_year=52)` with `DataMetadata(interval="weekly")`, or
+`Backtester(price_data=weekly_prices, metadata=DataMetadata(interval="weekly"),
+periods_per_year=52)`. The 200-row loader minimum still applies.
+
+| Explicit factor | User assumption |
+| --- | --- |
+| 252 | 252 daily trading observations per year; also the legacy default. |
+| 365 | 365 daily calendar observations per year. |
+| 52 | 52 weekly observations per year. |
+| 19656 | 252 US sessions × 78 five-minute bars per 390-minute full session; excludes early closes and extended hours. |
+
+Annual return remains arithmetic mean return times the factor, and sample
+volatility scales by its square root. Sharpe subtracts the annual risk-free rate;
+Sortino and Calmar use the same factor. For returns `[0, .1, -.1, -.2, .3]`,
+annual return is 5.04 with 252 and 1.04 with 52. Equity, allocation, fees, total
+return, drawdown, win ratio, and average trade return are unchanged.
+
+Engine portfolios carry effective factor, interval, and legacy-default origin in
+`portfolio.attrs["analysis_settings"]`. Standalone analysis uses its explicit
+factor, otherwise the recorded factor, otherwise the daily/absent default rule.
+An explicit factor conflicting with a recorded one raises `ValueError`. The
+analyzer resolves each call independently, and stake comparisons preserve this
+context without mutating inputs or configuration. Snapshot JSON records the same
+settings for reconstruction; ordinary portfolio CSV does not preserve attrs.
+For an external portfolio, put interval/factor context in that same attrs mapping
+or provide the analyzer's explicit factor. Old portfolios without context keep
+the legacy daily assumption.
+
+Users must choose a factor appropriate to their observations. No calendar
+inference, resampling, irregular-sampling correction, elapsed-time annualization,
+or missing-session correction is performed. Factor selection does not validate
+sampling regularity or change execution timing.
 
 ## Yahoo Finance parameter-grid example
 

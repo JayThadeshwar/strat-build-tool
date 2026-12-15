@@ -363,6 +363,8 @@ def test_features_metadata_and_bars_do_not_change_literal_accounting(
             stake=50,
             transaction_cost_bps=0,
             exposure_mode=mode,
+            # An unrecognized interval now needs an explicit assumption.
+            periods_per_year=252,
         )
     )
     strategy.load_data(frame, metadata=DataMetadata(interval="descriptive"))

@@ -1,6 +1,7 @@
 """Analyze allocated portfolio returns and reconstruct stake scenarios."""
 
 import math
+from copy import deepcopy
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -8,11 +9,20 @@ import pandas as pd
 
 from base_strategy import TradingConfig
 from exposure import allocate_portfolio
-from metric_math import calculate_required_metrics, validate_portfolio
+from metric_math import (
+    calculate_required_metrics,
+    resolve_annualization,
+    validate_portfolio,
+)
 
 
 class PerformanceAnalyzer:
-    """Analyze actual equity and returns without applying allocation twice."""
+    """Analyze actual equity and returns without applying allocation twice.
+
+    periods_per_year overrides absent portfolio assumptions and must agree
+    with any recorded factor. When omitted, each call inherits portfolio
+    attrs['analysis_settings'], then defaults to 252 for daily/absent context.
+    """
 
     def __init__(
         self,
@@ -23,6 +33,7 @@ class PerformanceAnalyzer:
         *,
         risk_free_rate: float = 0.02,
         exposure_mode: str = "proportional",
+        periods_per_year: Optional[float] = None,
     ):
         self.config = TradingConfig(
             initial_capital=initial_cash,
@@ -30,6 +41,7 @@ class PerformanceAnalyzer:
             risk_free_rate=risk_free_rate,
             stake=stake,
             exposure_mode=exposure_mode,
+            periods_per_year=periods_per_year,
         )
         self.config.validate()
         self.stake = stake
@@ -49,12 +61,16 @@ class PerformanceAnalyzer:
     ) -> float:
         """Use negative-return sample deviation, or zero if not estimable."""
         downside_returns = returns[returns < 0]
+        factor = resolve_annualization(
+            self.config.periods_per_year,
+            recorded=portfolio.attrs.get("analysis_settings"),
+        )["periods_per_year"]
         downside_volatility = (
-            float(downside_returns.std() * np.sqrt(252))
+            float(downside_returns.std() * np.sqrt(factor))
             if len(downside_returns) > 1
             else 0.0
         )
-        annual_return = float(returns.mean() * 252)
+        annual_return = float(returns.mean() * factor)
         return (
             (annual_return - self.config.risk_free_rate) / downside_volatility
             if downside_volatility != 0
@@ -96,7 +112,13 @@ class PerformanceAnalyzer:
     ) -> float:
         """Divide arithmetic annual return by initial-capital-aware drawdown."""
         metrics = calculate_required_metrics(
-            portfolio, self.config.initial_capital, self.config.risk_free_rate
+            portfolio,
+            self.config.initial_capital,
+            self.config.risk_free_rate,
+            periods_per_year=resolve_annualization(
+                self.config.periods_per_year,
+                recorded=portfolio.attrs.get("analysis_settings"),
+            )["periods_per_year"],
         )
         drawdown = abs(metrics["max_drawdown"])
         return metrics["annual_return"] / drawdown if drawdown != 0 else 0.0
@@ -109,8 +131,15 @@ class PerformanceAnalyzer:
                 or would produce nonfinite metrics.
         """
         self.config.validate()
+        settings = resolve_annualization(
+            self.config.periods_per_year,
+            recorded=portfolio.attrs.get("analysis_settings"),
+        )
         metrics = calculate_required_metrics(
-            portfolio, self.config.initial_capital, self.config.risk_free_rate
+            portfolio,
+            self.config.initial_capital,
+            self.config.risk_free_rate,
+            periods_per_year=settings["periods_per_year"],
         )
         returns = portfolio["strategy_returns"].astype(float)
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -161,6 +190,10 @@ class PerformanceAnalyzer:
         self.config.validate()
         capital = self.config.initial_capital
         validate_portfolio(portfolio, capital)
+        settings = resolve_annualization(
+            self.config.periods_per_year,
+            recorded=portfolio.attrs.get("analysis_settings"),
+        )
         source_mode = self._source_exposure_mode(portfolio)
         target_mode = source_mode if exposure_mode is None else exposure_mode
         if target_mode not in ("proportional", "fixed_cash"):
@@ -221,6 +254,8 @@ class PerformanceAnalyzer:
                 stake,
                 target_mode,
             )
+            scenario.attrs = deepcopy(portfolio.attrs)
+            scenario.attrs["analysis_settings"] = dict(settings)
             metrics = self.analyze(scenario)
             metrics["stake"] = stake
             results.append(metrics)

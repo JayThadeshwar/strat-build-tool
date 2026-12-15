@@ -5,6 +5,16 @@ The user authorized Ralph execution of the [task order](../tasks/library-queue.j
 The linked [task](../tasks/frequency-aware-metrics.md) retains the prerequisite
 merge gate; completion requires controller evidence.
 
+Local implementation follows this plan: factor validation and precedence live
+in `metric_math.py`; portfolios use `attrs["analysis_settings"]` for the effective
+factor, interval, and `annualization_legacy_default` boolean. Snapshot runs record
+the same fields. Required and optional metrics and stake comparisons consume
+that context. The focused TDD run passed 238 tests after observed red runs
+(23 performance failures and 11 integration failures before implementation).
+The existing unrecognized-interval accounting fixture now explicitly selects
+252; its assertions are unchanged. Full gates, independent review, and
+publication remain controller-owned and pending.
+
 ## Scope and preserved behavior
 
 Replace hardcoded annualization factors with an explicit finite positive
