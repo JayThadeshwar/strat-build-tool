@@ -15,7 +15,10 @@ from base_strategy import TradingStrategy
 from data_models import DataMetadata, OHLCVBar
 from event_execution import EventEngine
 from event_strategy import (
+    AbsoluteStop,
+    CancelStop,
     CashTarget,
+    EntryRelativeStop,
     EventConfig,
     EventDrivenStrategy,
     ExecutionMode,
@@ -779,4 +782,60 @@ def test_later_invalid_bar_retains_explicit_rejection_and_pending_target() -> (
     assert engine.journal[-1].location.parent_id is not None
     assert engine.journal[-1].context_after.pending_target.target == CashTarget(
         100
+    )
+
+
+@pytest.mark.parametrize("command", ["absolute", "relative", "cancel"])
+@pytest.mark.parametrize("combined", [False, True])
+def test_native_commands_reject_at_engine_boundary_with_linked_audit(
+    command: str, combined: bool
+) -> None:
+    """Task5A must never silently run an unprotected native-stop instruction."""
+    stop = {
+        "absolute": AbsoluteStop(95),
+        "relative": EntryRelativeStop(0.05),
+        "cancel": CancelStop(),
+    }[command]
+    decision = StrategyDecision(CashTarget(500) if combined else None, stop)
+    engine = EventEngine(EventConfig())
+    strategy = ScriptedStrategy(decisions=(decision,))
+    with pytest.raises(NotImplementedError, match="native stop execution"):
+        engine.run(strategy, normalized([100, 105]))
+    assert not any(r.fill for r in engine.journal)
+    rejected = engine.journal[-1]
+    assert rejected.kind is RecordKind.REJECTION
+    assert rejected.location.phase is ExecutionPhase.CLOSE
+    origin = engine.journal[rejected.location.parent_id - 1]
+    assert origin.kind is RecordKind.DECISION
+    assert origin.decision == decision
+    assert rejected.context_after.pending_target is None
+
+
+def test_native_rejection_isolated_from_target_only_grid_attempts() -> None:
+    """Failed native commands retain evidence and cannot leak into other runs."""
+    prices = normalized([100] * 200).reset_index()
+    runner = Backtester(
+        price_data=prices, initial_cash=1000, stake=0, commission=0
+    )
+    result = runner.run_backtest(
+        ScriptedStrategy,
+        [
+            {
+                "decisions": (
+                    StrategyDecision(CashTarget(500), AbsoluteStop(95)),
+                )
+            },
+            {"decisions": (StrategyDecision(CashTarget(500)),)},
+        ],
+        execution_mode=ExecutionMode.ON_BAR,
+    )
+    assert result.attrs["failed"] == result.attrs["succeeded"] == 1
+    assert result.attrs["failures"][0]["error_type"] == "NotImplementedError"
+    assert runner.run_portfolios[0] is None
+    assert runner.run_portfolios[1]["quantity"].tolist() == [0] + [5] * 199
+    assert runner.run_journals[0][-1].kind is RecordKind.REJECTION
+    assert not any(record.fill for record in runner.run_journals[0])
+    assert all(
+        record.context_after.pending_stop is None
+        for record in runner.run_journals[1]
     )

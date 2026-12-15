@@ -355,8 +355,35 @@ Import `RebalancePolicy` and `StopConflictPolicy` from `event_strategy`.
 `EVERY_BAR` is the default: maintain the active target at each open.
 `ON_DECISION` trades only after an explicit decision, including repeated targets;
 `None` preserves the instruction. `stop_conflict_policy` defaults to
-`STOP_FIRST`; `TARGET_FIRST` orders internal protection after targets. Native
-stops, their submission and trigger pricing are not available.
+`STOP_FIRST`; `TARGET_FIRST` orders internal protection after targets.
+
+Typed stop instructions and an immutable lifecycle are available for the next
+execution increment. Construction examples (these do not execute trades):
+
+```python
+from event_strategy import AbsoluteStop, CancelStop, EntryRelativeStop
+
+entry = StrategyDecision(ExposureTarget(0.5), EntryRelativeStop(0.05))
+replacement = StrategyDecision(stop=AbsoluteStop(95))
+cancellation = StrategyDecision(stop=CancelStop())
+```
+
+An omitted `stop`/`stop=None` retains protection; `CancelStop()` explicitly
+cancels it. A stop-only instruction carries no target rebalance. Empty decisions
+and zero targets combined with new protection reject. Relative distance is a
+fraction (0.05 means 5%), resolved from actual entry, not the signal close.
+
+`StopActivationPolicy.AFTER_FILL` and `StopRebasePolicy.KEEP_PRICE` are defaults;
+`NEXT_BAR` and `RECALCULATE_ON_ADDITION` are the alternatives. Import these enums
+from `event_strategy` and set `stop_activation_policy=`/`stop_rebase_policy=` on
+`EventConfig` or as keyword-only `run_backtest` options. Run/snapshot metadata
+records their string values. Absolute stops never rebase. See the
+[lifecycle architecture](docs/ARCHITECTURE.md#stop-lifecycle-task-5a) for timing.
+
+**Native triggering is not yet integrated.** Returning any stop command from
+`on_bar`, including cancellation, raises an audited `NotImplementedError` in
+`EventEngine`. The grid reports that configuration as failed, preserving its
+journal. Target-only runs remain supported. Task 5B supplies native fills.
 
 Event input needs finite positive open/close and normalized unique increasing
 timestamps; high/low/volume are optional and never fabricated. The common

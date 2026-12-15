@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "native-stop-lifecycle",
+      "path": "native-stop-lifecycle.md",
+      "branch": "feat-native-stop-lifecycle",
+      "depends_on": []
+    },
+    {
+      "id": "native-stop-execution",
+      "path": "native-stop-execution.md",
+      "branch": "feat-native-stop-execution",
+      "depends_on": ["native-stop-lifecycle"]
+    },
+    {
+      "id": "mean-reversion-stop-strategy",
+      "path": "mean-reversion-stop-strategy.md",
+      "branch": "feat-mean-reversion-stop-strategy",
+      "depends_on": ["native-stop-execution"]
+    }
+  ]
+}

@@ -23,8 +23,8 @@ reconcile the original issue numbering.
 | 2: Trading state and audit ledger | complete | `72e6b1c`, merged through PR #20. |
 | 3: Event execution loop | complete | `6c1568d`, merged through PR #21. |
 | 4: Basic transaction costs | complete | Delivered by the ledger and event loop: actual signed quantity changes, proportional per-fill fees, cash/position updates and audit records. |
-| 5: Native stop-loss execution | pending | Internal ordering hooks exist; native stop instructions and trigger/fill rules do not. |
-| 6: Worked stop-loss strategy | pending | Depends on native stop support. |
+| 5: Native stop-loss execution | 5A locally implemented; controller verification/publication pending | [5A lifecycle](native-stop-lifecycle.md) supplies typed commands, policies, immutable context and audit. [5B execution](native-stop-execution.md) remains pending; native commands reject explicitly. The [agreed stop plan](../plans/native-stops.md) defines the choices. |
+| 6: Worked stop-loss strategy | approved for Ralph; implementation pending | [Task6](mean-reversion-stop-strategy.md) follows native stops in the [new queue](native-stops-queue.json). |
 | 7: Execution routing | implemented with revised design | Explicit ExecutionMode routing replaces the issue's proposed auto-detection. |
 
 Task 4's original scope is complete; it needs no additional implementation or
