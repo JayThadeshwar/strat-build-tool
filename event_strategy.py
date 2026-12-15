@@ -36,8 +36,8 @@ class RebalancePolicy(Enum):
 class StopConflictPolicy(Enum):
     """Opening protection/target ordering, never based on future intrabar data.
 
-    These selections order internal protection hooks. Native execution remains
-    unavailable until the lifecycle is integrated with the event loop.
+    These selections order native stop exits and target fills at the open;
+    intrabar protection always follows the opening transactions.
     """
 
     STOP_FIRST = "stop_first"
@@ -253,7 +253,7 @@ class EventConfig:
 
     Common capital, fee (basis points), annual rate, and observation-frequency
     rules reuse TradingConfig. Policies select target eligibility and opening
-    protection ordering/activation/rebase; native execution is still deferred.
+    protection ordering, activation and same-side addition rebasing.
     """
 
     initial_capital: float = 100000.0
@@ -437,6 +437,6 @@ class EventDrivenStrategy(ABC):
 
         Returns:
             A target and/or typed stop instruction, or None to retain both.
-            Native stop commands currently fail explicitly at the engine boundary.
+            Native stops protect the entire resulting net position.
             External feature causality remains the strategy author's duty.
         """

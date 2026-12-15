@@ -14,6 +14,8 @@ backtests from a source checkout. Production trading is a future direction.
 - Iterate normalized data lazily as immutable OHLCV bars.
 - Run independent event strategies with `ExecutionMode.ON_BAR`: completed-bar
   decisions fill only at the next open, using signed exposure or cash targets.
+- Protect the current net position with native absolute or entry-relative stops,
+  with explicit activation, replacement, cancellation and addition-rebase rules.
 - Inspect owned per-run portfolios and immutable journals, including fractional
   fills, fees, instruction changes, rejections and final unfilled decisions.
 - Run simple moving average (SMA) and exponential moving average (EMA)
@@ -355,10 +357,10 @@ Import `RebalancePolicy` and `StopConflictPolicy` from `event_strategy`.
 `EVERY_BAR` is the default: maintain the active target at each open.
 `ON_DECISION` trades only after an explicit decision, including repeated targets;
 `None` preserves the instruction. `stop_conflict_policy` defaults to
-`STOP_FIRST`; `TARGET_FIRST` orders internal protection after targets.
+`STOP_FIRST`; `TARGET_FIRST` evaluates opening protection after target fills.
 
-Typed stop instructions and an immutable lifecycle are available for the next
-execution increment. Construction examples (these do not execute trades):
+Return typed stop instructions from `on_bar`, alone or with a target. For
+example:
 
 ```python
 from event_strategy import AbsoluteStop, CancelStop, EntryRelativeStop
@@ -380,13 +382,20 @@ from `event_strategy` and set `stop_activation_policy=`/`stop_rebase_policy=` on
 records their string values. Absolute stops never rebase. See the
 [lifecycle architecture](docs/ARCHITECTURE.md#stop-lifecycle-task-5a) for timing.
 
-**Native triggering is not yet integrated.** Returning any stop command from
-`on_bar`, including cancellation, raises an audited `NotImplementedError` in
-`EventEngine`. The grid reports that configuration as failed, preserving its
-journal. Target-only runs remain supported. Task 5B supplies native fills.
+Native stops protect the entire current net quantity. A long entry at 105 with
+5% relative protection resolves to 99.75: AFTER_FILL can exit at 99.75 on an
+entry-bar low of 98; NEXT_BAR first activates at the following open. Existing
+replacements/cancellations take effect at the next open under either policy.
+An adverse gap exits at the opening price, while an intrabar touch exits at the
+stop price. A new AFTER_FILL absolute entry already crossing its stop rejects
+before any fill or fee. A previously valid replacement crossed by a gap instead
+activates and exits. Stop exits clear active/pending targets, preventing automatic
+re-entry; a fresh close decision can request entry at the next open.
 
 Event input needs finite positive open/close and normalized unique increasing
-timestamps; high/low/volume are optional and never fabricated. The common
+timestamps. Native protected bars also require finite positive high/low enclosing
+open and close, validated before any bar fill. Unprotected bars retain the
+open/close-only contract; volume is optional. No prices are fabricated. The common
 200-row loader minimum remains. Strategies receive only completed immutable
 bars and state; they may retain delivered observations for history. The full
 snapshot stays engine-owned. External feature causality remains your duty.

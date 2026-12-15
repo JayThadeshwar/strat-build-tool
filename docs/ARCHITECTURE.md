@@ -1,8 +1,8 @@
 # Architecture and current contracts
 
-This document describes the checked-in implementation. Native stop execution, richer
-risk controls, visualization, and walk-forward optimization are in
-the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
+This document describes the checked-in implementation, including native fixed
+protective stops. Richer risk controls, visualization, and walk-forward
+optimization are in the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
 [known issues](KNOWN_ISSUES.md).
 
 Development automation lives separately in `scripts/`: the local
@@ -20,8 +20,8 @@ accounting flow below.
 | `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
 | `event_strategy.py` | Independent event callback contract, immutable state/context/targets/decisions/configuration, and execution/policy enums. |
 | `trading_ledger.py` | Engine-owned fractional net-position accounting and immutable ordered audit records. |
-| `stop_lifecycle.py` | Submitted/scheduled/active net-position protection transitions and audit; native execution integration is deferred. |
-| `event_execution.py` | Next-open event scheduling, fee-aware target sizing and internal protection hooks. |
+| `stop_lifecycle.py` | Submitted/scheduled/active net-position protection transitions and audit. |
+| `event_execution.py` | Next-open event scheduling, fee-aware target sizing and native protective stop pricing. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
@@ -269,9 +269,9 @@ Its policy fields require enum instances, not strings:
 
 Before the first target the account stays flat; callback `None` retains an
 instruction. Completed-bar decisions execute at the next opening. Opening
-conflict policy never uses future intrabar prices. Stop payloads and lifecycle
-exist, but native commands explicitly fail at the execution boundary until
-Task 5B. External feature causality remains the strategy author's responsibility.
+conflict policy never uses future intrabar prices. Native stops use the
+lifecycle and pricing rules below. External feature causality remains the
+strategy author's responsibility.
 
 `Backtester.run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` defaults
 to unchanged vectorized execution. `execution_mode` and all four event policy
@@ -370,7 +370,7 @@ and zero targets with new protection reject. Stop-only decisions never change
 target context. Callback None continues to retain instructions.
 
 `stop_lifecycle.StopLifecycle` is an engine-owned collaborator, independently
-unit-tested but not yet wired into native execution. It uses `FillLedger.context`,
+unit-tested and integrated into native execution. It uses `FillLedger.context`,
 `config`, `next_record_id` and `get_record()` to avoid copying history or owning
 another account/journal. Its protocol is:
 
@@ -407,12 +407,34 @@ before/after context. Decision links identify instructions; rebase/invalidation
 links identify actual fill records. No global IDs or duplicate balance history
 are added to snapshots.
 
-`EventEngine` currently records a decision then rejects any native stop command,
-including CancelStop, with a linked CLOSE rejection. No target from a combined
-instruction is queued or filled. Native triggers, stop-exit fills, required OHLC
-checks and final pending-stop execution reporting belong to Task 5B. Existing
-no-op/fake protection hooks and target-only runs keep their previous behavior.
-The [canonical plan](plans/native-stops.md) defines the remaining execution rules.
+`EventEngine` submits native actions at close, applies due lifecycle updates
+before opening conflicts, validates new entries before fills, and delivers all
+committed fill portions back to the lifecycle. Stop-only decisions never enqueue
+a target. Stop triggers link to the stop's creation record; the exit fill links
+to that trigger and retains existing ledger fee/settlement rules. Lifecycle
+rejections retain their original decision link without a duplicate engine
+rejection. Target sizing/fill failures reference the executed target's decision,
+even when unrelated protection exists. Failed stop exits reference the triggering
+stop's originating decision, including when a pending reversal has its own
+protection; the ledger leaves rejected fills and fees unapplied (see
+[BUG-0023](bugs/BUG-0023-stop-rejection-origin.md)).
+
+Long protection exits at open when open <= stop, otherwise at the stop when
+low <= stop. Short protection exits at open when open >= stop, otherwise at the
+stop when high >= stop. Comparisons are exact, with no funding tolerance applied
+to triggers. Opening rebases are checked immediately after the fill, so a crossed
+rebased stop exits at open. Required protected-bar OHLC must be finite, positive,
+and satisfy low <= min(open, close) <= max(open, close) <= high. Validation runs
+after due cancellation/replacement and before any opening fill whenever there is
+active protection or an immediate new-side attachment. An inactive NEXT_BAR entry
+bar and a cancelled stop do not impose a range requirement. Volume is optional.
+Invalid later bars fail when consumed without changing prior observations.
+
+Final submitted stop actions and stops still awaiting NEXT_BAR activation produce
+UNFILLED records without clearing their immutable context. Active stops remain
+active; there is no final liquidation. The [canonical plan](plans/native-stops.md)
+records the agreed scope; the worked strategy and robustness assessment remain
+future tasks.
 
 ### Event loop and owned results
 
@@ -457,10 +479,10 @@ Between rebalances prices may drift beyond target exposure: there is no
 maintenance-margin or automatic liquidation model. Fractional units and signed
 short proceeds remain single-instrument/account-currency research assumptions.
 
-Internal `_ProtectionHooks` methods are no-ops by default. Tests replace them
-with a controlled collaborator: opening receives only state/open price;
-intrabar receives resulting state and the bar, returning an explicit test fill
-price. This is not a public plugin, stop payload or native trigger/pricing API.
+Internal `_ProtectionHooks` price native stops from immutable state. Existing
+ordering tests can still replace them with a controlled fake: opening receives
+only state/open price; intrabar receives resulting state and the bar. This seam
+is not a public plugin API; lifecycle and accounting stay with their owners.
 STOP_FIRST exits/cancels active and pending targets before target execution;
 TARGET_FIRST applies eligible targets before evaluating protection. A close or
 reversal invalidates old-side protection first. Any protection exit cancels the
