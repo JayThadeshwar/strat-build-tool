@@ -16,7 +16,8 @@ accounting flow below.
 | --- | --- |
 | `main.py` | Example AAPL parameter grids, console summaries, CSV export, and SMA/EMA comparison. |
 | `backtester.py` | Sequential parameter evaluation and ranking by Sharpe ratio. |
-| `base_strategy.py` | Configuration, data loading and validation, vectorized execution, basic metrics, and CSV export. |
+| `base_strategy.py` | Configuration, data loading and validation, lazy bar iteration, vectorized execution, basic metrics, and CSV export. |
+| `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
@@ -27,7 +28,7 @@ accounting flow below.
 flowchart LR
     M[main.py: parameter grid] --> B[Backtester.run_backtest]
     B --> S[New strategy per parameter set]
-    B --> D[Lazy Yahoo Finance snapshot cache]
+    B --> D[Lazy supplied-data or Yahoo snapshot cache]
     D --> CACHED[Independent copy of cached prices]
     S --> CACHED
     CACHED --> G[generate_signals]
@@ -35,24 +36,39 @@ flowchart LR
     E --> A[PerformanceAnalyzer.analyze]
     A --> R[Metrics plus parameters, sorted by Sharpe]
     R --> O[Console and CSV]
-    C[Custom DataFrame] --> L[Direct strategy.load_data]
+    C[Custom DataFrame] --> B
+    C --> L[Direct strategy.load_data]
     L --> G
 ```
 
-The public grid runner takes a ticker and dates; it does not currently accept
-a custom DataFrame. Custom data works through a strategy instance directly.
+The public grid runner accepts ticker/dates or a single-instrument daily
+DataFrame. A supplied frame takes precedence, even if invalid; dates describe
+the request without filtering that frame. Construction captures a deep copy
+before lazy validation, so later caller edits do not change selected input.
 Each grid iteration creates a strategy with a deep copy of configuration and
 parameters. The first configuration that reaches loading obtains one normalized
 price snapshot; all later configurations and strategy grids on that backtester
 receive independent deep copies through `load_data(price_data=..., ticker=...)`.
-This protects the shared baseline from strategy mutations.
+This protects the shared baseline from strategy mutations. Scalar custom values,
+column order (after moving date to the index), and pandas dtypes survive.
+Mutable nested object-dtype cells are outside the isolation contract.
+The loading domain owns normalization and `_validate_data`. The runner hands
+copies and scoped model context to the existing loader signature. Unchanged
+validated snapshots reuse normalization; a custom loader's modified input or
+custom validator is validated again. Context is cleared after the loader returns,
+so a subsequent public load replaces previous instrument/metadata values.
 
-The lazy cache key is `(ticker.strip().upper(), str(start), str(end))`.
+The lazy cache key is `(resolved_label, str(start), str(end))`; the label is
+the stripped/uppercased symbol or `provided_data` when identity is unknown.
 `refresh_data()` clears cached success, acquisition errors, metadata, and run
 history without fetching. Changing the request key invalidates these too.
 Acquisition errors are cached until refresh or key change, avoiding repeated
 provider requests for every failing configuration. Empty grids do not fetch.
 Separate backtester instances have separate caches; this is not a disk cache.
+For supplied data, refresh revalidates the retained constructor copy without
+network access. Label changes invalidate snapshots/history without changing the
+source. Use a new runner to change supplied content or metadata; there is no
+replacement-data setter.
 
 ## Configuration and input
 
@@ -64,8 +80,9 @@ costs must be finite and nonnegative; the annual risk-free rate must be finite.
 Valid modes are `proportional` and `fixed_cash`.
 One basis point is `0.0001` as a return fraction.
 
-`Backtester(ticker, start, end, initial_cash=100000.0, stake=50000.0,
-commission=0.001, optional_metrics=None, *, exposure_mode="proportional")`
+`Backtester(ticker=None, start=None, end=None, initial_cash=100000.0,
+stake=50000.0, commission=0.001, optional_metrics=None, *,
+exposure_mode="proportional", price_data=None, instrument=None, metadata=None)`
 forwards stake and mode into execution and analysis configuration. It converts
 commission to basis points with `commission * 10000`. Its default commission
 means 10 basis points, unlike the direct config's 0.1 basis points.
@@ -86,12 +103,18 @@ There is no margin model. Fees cover changes in the unit signal, not additional
 trades to rebalance exposure after price drift. This is a return simulation,
 not a cash/share/order ledger.
 
-`TradingStrategy.load_data(price_data=None, ticker=None, start=None, end=None)`
+`TradingStrategy.load_data(price_data=None, ticker=None, start=None, end=None,
+*, instrument=None, metadata=None)`
 uses a provided DataFrame in preference to the ticker arguments:
 
 - Supply `date` and numeric `close` columns. Use datetime values for `date`:
   the direct-data path does not convert strings to datetimes, and validation
-  uses datetime operations. Dates become the sorted index.
+  rejects nondatetime or missing timestamps. Dates become the sorted index.
+- Canonical optional fields are `open`, `high`, `low`, and `volume`. Missing OHL
+  produces one warning naming every absent column per normalization. Missing
+  volume alone does not warn. No optional columns are synthesized; their supplied
+  cells, including missing values, are preserved without close-style validation
+  or filling. Custom columns are not renamed or filled.
 - At least 200 rows are required regardless of strategy lookback. Zero or
   negative closes raise `ValueError`.
 - More than 5% missing closes raises `ValueError`; smaller amounts are
@@ -100,15 +123,57 @@ uses a provided DataFrame in preference to the ticker arguments:
   produce warnings rather than rejection.
 - Otherwise, provide ticker, start, and end. The loader strips and uppercases
   the ticker, calls `yfinance.download(..., auto_adjust=True)`, flattens
-  MultiIndex columns, and extracts the adjusted `Close` series. Daily closes
-  reflect the provider's split/dividend adjustments; no separate dividend cash
-  flow is added. Empty downloads and fetch/validation failures raise `ValueError`.
+  single-ticker MultiIndex columns, and maps only Open/High/Low/Close/Volume
+  to lowercase names, retaining the full frame. OHLC prices reflect the
+  provider's split/dividend adjustments; volume is retained as returned.
+  No separate dividend cash flow is added. Empty downloads and fetch/validation failures raise `ValueError`.
   There is no raw/adjusted runtime selector. Custom DataFrame price basis remains
   the caller's responsibility.
 
 Duplicate dates and strategy parameter ranges are not comprehensively validated.
 Execution rejects nonfinite or nonpositive prices, including unresolved leading
 missing values, and requires finite, aligned signals within [-1, 1].
+
+### Identity and descriptive metadata
+
+`Instrument(symbol, currency=None, exchange=None, asset_type=None)` and
+`DataMetadata(source=None, interval=None, timezone=None, price_basis=None)` are
+frozen standard-library dataclasses in `data_models.py`. The symbol must be a
+nonempty string; optional descriptive fields accept strings or None. Explicit
+instruments retain their values and win identity resolution; ticker comparison
+strips whitespace and ignores case, rejecting conflicts. A ticker alone yields
+a normalized symbol; neither yields `instrument=None`, not an invented symbol.
+Instrument-only Yahoo requests use its symbol and require start/end dates.
+
+Strategies expose copied `instrument` and `metadata` before custom loading and
+signal generation. Explicit metadata stays as supplied, including unknown fields.
+Without explicit metadata, Yahoo loads record source `yfinance`, interval `1d`,
+and price basis `adjusted`; supplied input leaves fields unknown. DataFrame attrs
+are not interpreted. Generated provider facts are exported separately and cannot
+be overwritten by caller descriptions. Metadata does not change accounting,
+prices, timezone, currency, or annualization; this increment supports daily data.
+
+### Lazy bars
+
+`iter_bars(data)` in `base_strategy.py` consumes the owned, sorted, date-indexed
+frame from loading; it does not reparse or renormalize input. It yields one
+frozen `OHLCVBar` per requested row, without materializing all bars. Timestamps
+retain nanosecond precision and timezone. Required close is finite and positive;
+present optional market values must be real numbers. Missing optional columns
+or cells yield None. The source frame remains unchanged, and iteration emits
+no repeated missing-column warnings.
+
+Non-market columns become copied read-only `extras`, retaining scalar values,
+missing values, names (including non-identifiers), and integer/boolean types.
+Nested nonscalar payloads are rejected by bars; recursive freezing is not offered.
+Already yielded bars are independent of later source edits. Instrument and
+dataset metadata stay on the strategy, not each bar.
+
+The iterator is an in-memory data interface, not event dispatch or file streaming.
+The timestamp labels an observation, not inferred availability. `on_bar`, runtime
+trading state, interval boundaries, decision/fill timing, and look-ahead protection
+for a future event engine remain separate work. Vectorized execution below is
+unchanged.
 
 ## Strategy extension and execution
 
@@ -278,18 +343,30 @@ A snapshot export failure makes the CLI unsuccessful.
 Files are `{safe_ticker}_prices.csv` and `{safe_ticker}_data_metadata.json`.
 The sanitized ticker permits letters, digits, underscores, dots, and hyphens;
 other characters become underscores and surrounding dots are stripped. Existing
-files for that ticker are overwritten. CSV contains normalized `date,close`
-rows with UTF-8, LF newlines, and 17-significant-digit float formatting. The
+files for that ticker are overwritten. CSV contains `date` plus all retained
+market/custom columns with UTF-8, LF newlines, and 17-significant-digit float
+formatting. Close-only serialization is unchanged; feature additions change
+the bytes/hash even when execution returns stay equal. The
 SHA-256 covers those exact saved bytes, not an unadjusted provider response.
 
 JSON records ticker, requested and actual dates, row count, UTC retrieval time,
-provider/version, `provider_options.auto_adjust=true`, the CSV filename and hash,
+source/provider/version/options, the CSV filename and hash, instrument/metadata
+via `dataclasses.asdict`, ordered column/dtype descriptions,
 and runs since the current snapshot was acquired. Runs include strategy name,
 parameter grid, execution configuration, analyzer capital/risk-free rate/optional
 metrics, and outcome attributes. These artifacts preserve the supplied input
 and recorded settings; they do not guarantee future provider downloads or
 cross-version calculations will match. Preserve both files with important
-results. Snapshot exports are not an atomic multi-file transaction.
+results. Yahoo exports separately record `provider_options.auto_adjust=true`,
+`provider_interval=1d`, and `provider_price_basis=adjusted`. Supplied-data exports
+record `source=provided_data`, null provider/version/interval/price-basis facts,
+and empty provider options, irrespective of caller metadata labels.
+Snapshot exports are not an atomic multi-file transaction.
+
+CSV replay uses `pd.read_csv(path, parse_dates=["date"],
+float_precision="round_trip")`. Ordinary numeric/string features replay directly;
+CSV does not automatically restore all extension/category dtypes. Dtype records
+are descriptive provenance, not a generic reader or executable configuration.
 
 These contracts describe the current research implementation. Use the
 [roadmap](ROADMAP.md) for proposed extensions and the

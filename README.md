@@ -8,8 +8,11 @@ checkout. Production trading is a future direction.
 
 ## Current capabilities
 
-- Load Yahoo Finance adjusted daily closes or supply a pandas DataFrame to a
-  strategy. Reuse one cached price snapshot across parameter grids.
+- Load Yahoo Finance adjusted daily OHLC with provider volume, or supply a
+  single-instrument daily pandas DataFrame to a strategy or parameter grid.
+  Retain custom columns and descriptive metadata in the shared price snapshot.
+- Iterate normalized data lazily as immutable OHLCV bars; execution remains
+  vectorized.
 - Run simple moving average (SMA) and exponential moving average (EMA)
   strategies, or implement a custom strategy.
 - Choose proportional/compounding or fixed cash exposure.
@@ -112,8 +115,49 @@ interest. They do not model the extra rebalancing trades that a real fixed-cash
 position might require as prices move. See [architecture](docs/ARCHITECTURE.md)
 for formulas and stake-comparison behavior.
 
-Custom DataFrames are supported by `TradingStrategy.load_data`; the current
-`Backtester` constructor accepts ticker/date inputs, not a DataFrame.
+The same DataFrame can feed a parameter grid without downloads:
+
+```python
+from backtester import Backtester
+from base_strategy import iter_bars
+from data_models import DataMetadata, Instrument
+
+runner = Backtester(
+    price_data=prices,
+    instrument=Instrument(symbol="EXAMPLE", currency="USD"),
+    metadata=DataMetadata(source="synthetic", interval="1d"),
+)
+results = runner.run_backtest(
+    SimpleMAStrategy, [{"short_window": 20, "long_window": 50}]
+)
+first_bar = next(iter_bars(strategy.price_data))
+print(first_bar.timestamp, first_bar.close, first_bar.extras)
+```
+
+Lowercase `open`, `high`, `low`, and `volume` are optional. One warning names
+missing OHL columns per normalization; missing volume alone does not warn.
+Nothing synthesizes these fields from close. Custom feature names, scalar values,
+missing cells, and pandas dtypes survive in memory. Only close gaps are filled.
+The close-only example above intentionally emits the missing-OHL warning.
+
+`instrument=` and `metadata=` are also keyword-only arguments to direct
+`load_data`. An explicit instrument wins; conflicting ticker/symbol labels
+raise an error after stripping whitespace and ignoring case. Without either,
+identity remains unknown and exports use the label `provided_data`.
+A supplied frame always wins over Yahoo arguments, even if invalid; request
+dates do not filter it. The runner copies the frame at construction and validates
+it lazily. `refresh_data()` reuses that retained copy; use a new runner for new
+content or metadata. Each strategy receives independent data, config, and model
+copies, including legacy loader overrides accepting `price_data=` and `ticker=`.
+
+Bars freeze fields and copy scalar extras into a read-only mapping. Optional
+missing market cells become `None`; malformed numeric fields or an unusable
+close fail when consumed. Bar iteration preserves timestamp precision/timezone
+and constructs only consumed rows. It does not dispatch `on_bar`, define bar
+availability or fills, or provide file streaming. Mutable nested feature objects
+are outside the isolation contract. Metadata is descriptive: labels do not
+change prices, currencies, or the existing 252-period metrics. Daily inputs
+remain the supported scope.
 
 ## Yahoo Finance parameter-grid example
 
@@ -135,9 +179,10 @@ parameter pairs, and prints each ranked table. On successful runs it saves:
 - `backtest_results/AAPL_prices.csv`
 - `backtest_results/AAPL_data_metadata.json`
 
-The download explicitly uses `auto_adjust=True`; the resulting `Close` series
-reflects Yahoo Finance split/dividend adjustments. This is the fixed Yahoo data
-basis, with no runtime raw/adjusted selector. There is no separate dividend cash
+The download explicitly uses `auto_adjust=True`; the resulting OHLC prices
+reflect Yahoo Finance split/dividend adjustments. Volume is retained as returned
+by the provider and is not described as price-adjusted. This is the fixed Yahoo
+data basis, with no runtime raw/adjusted selector. There is no separate dividend cash
 payment in the simulation. Custom DataFrame users choose and document their own
 price basis.
 
@@ -145,7 +190,12 @@ Both grids reuse one cached snapshot on their shared `Backtester` instance.
 The CLI prints successes/attempts, failures, best configurations, comparisons,
 and the snapshot's paths and SHA-256. The hash identifies the exact saved CSV
 bytes. Metadata records the request, observed dates, provider/version/options,
-retrieval time, execution/analysis settings, parameter grids, and outcomes.
+retrieval time, instrument/dataset descriptions, column names/dtypes,
+execution/analysis settings, parameter grids, and outcomes. CSV includes every
+retained column; a feature-only edit therefore changes its hash. Ordinary CSV
+replay uses `pd.read_csv(path, parse_dates=["date"],
+float_precision="round_trip")`; restoring extension/category dtypes is the
+caller’s responsibility.
 Future downloads can differ; preserve the exported pair when retaining a run.
 
 Exit status is **0** only when every requested configuration and export succeeds,
@@ -171,7 +221,8 @@ its default is 0.1 basis points.
 
 ```text
 strat-build-tool/
-├── base_strategy.py       # Data loading, strategy base, vectorized execution
+├── base_strategy.py       # Data loading, lazy bars, vectorized execution
+├── data_models.py         # Frozen Instrument, DataMetadata, OHLCVBar models
 ├── backtester.py          # Parameter-grid orchestration and CSV export
 ├── performance.py         # Analysis and stake comparisons
 ├── metric_math.py         # Shared required-metric calculations

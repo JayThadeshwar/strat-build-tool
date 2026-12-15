@@ -1,9 +1,13 @@
 """Verify data-loading validation boundaries and isolated provider calls."""
 
+import importlib.util
+from dataclasses import FrozenInstanceError, asdict
+
 import pandas as pd
 import pytest
 
 from base_strategy import TradingStrategy
+from data_models import DataMetadata, Instrument
 
 
 @pytest.fixture(name="prices")
@@ -161,3 +165,66 @@ def test_yahoo_adjusted_price_policy_is_explicit(
     pd.testing.assert_series_equal(
         strategy.price_data["close"], prices.set_index("date")["close"]
     )
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        (),
+        ("open",),
+        ("high",),
+        ("low",),
+        ("open", "high"),
+        ("open", "low"),
+        ("high", "low"),
+        ("open", "high", "low"),
+    ],
+)
+@pytest.mark.parametrize("volume", [False, True])
+def test_optional_market_columns_warn_once_and_are_not_synthesized(
+    prices: pd.DataFrame,
+    caplog: pytest.LogCaptureFixture,
+    missing: tuple,
+    volume: bool,
+) -> None:
+    """Warn for exactly the absent OHL set, never for absent volume."""
+    for name in ("open", "high", "low"):
+        if name not in missing:
+            prices[name] = 101.0
+            prices.loc[1, name] = float("nan")
+    if volume:
+        prices["volume"] = float("nan")
+    prices["custom feature"] = pd.Series([1, None] * 100, dtype="Int64")
+    strategy = TradingStrategy()
+    strategy.load_data(prices)
+    warnings = [r.message for r in caplog.records if "Missing OHL" in r.message]
+    assert len(warnings) == bool(missing)
+    if missing:
+        assert warnings == ["Missing OHL columns: " + ", ".join(missing)]
+    pd.testing.assert_frame_equal(strategy.price_data, prices.set_index("date"))
+
+
+def test_models_are_frozen_and_keep_unknown_fields() -> None:
+    """Models expose JSON-compatible descriptive values without inference."""
+    assert importlib.util.find_spec("data_models") is not None
+    instrument = Instrument("example")
+    metadata = DataMetadata(source="caller")
+    assert asdict(instrument) == {
+        "symbol": "example",
+        "currency": None,
+        "exchange": None,
+        "asset_type": None,
+    }
+    assert asdict(metadata) == {
+        "source": "caller",
+        "interval": None,
+        "timezone": None,
+        "price_basis": None,
+    }
+    with pytest.raises(FrozenInstanceError):
+        instrument.symbol = "changed"
+    with pytest.raises(FrozenInstanceError):
+        metadata.source = "changed"
+    for symbol in ("", "  ", None):
+        with pytest.raises(ValueError, match="symbol"):
+            Instrument(symbol)

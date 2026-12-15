@@ -2,14 +2,16 @@
 
 import logging
 import os
+from copy import deepcopy
 from dataclasses import dataclass
 from math import isfinite
-from typing import Dict, Optional
+from typing import Dict, Iterator, Optional
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from data_models import DataMetadata, Instrument, OHLCVBar
 from exposure import allocate_portfolio
 from metric_math import calculate_required_metrics, validate_portfolio
 
@@ -19,6 +21,53 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+def iter_bars(data: pd.DataFrame) -> Iterator[OHLCVBar]:
+    """Lazily convert an owned, normalized daily frame into immutable bars.
+
+    Args:
+        data: Chronologically sorted frame from load_data, with a date index.
+            Features must be scalar. No parsing, sorting, or filling is done.
+
+    Yields:
+        One bar per requested row, retaining timestamp precision and scalar
+        feature types. Missing optional market fields/cells become None.
+
+    Raises:
+        ValueError: A consumed row has unusable prices or nonscalar extras.
+    """
+    market = ("open", "high", "low", "close", "volume")
+    if "close" not in data:
+        raise ValueError("Bar data must contain close")
+    for row in data.itertuples(index=True, name=None):
+        values = dict(zip(data.columns, row[1:]))
+        prices = {name: values.pop(name, None) for name in market}
+        yield OHLCVBar(timestamp=row[0], extras=values, **prices)
+
+
+def resolve_instrument(
+    ticker: Optional[str], instrument: Optional[Instrument]
+) -> Optional[Instrument]:
+    """Resolve identity consistently without inventing a supplied-data symbol.
+
+    Explicit instruments retain their labels; ticker comparison strips whitespace
+    and ignores case. A ticker alone becomes a normalized instrument symbol.
+    """
+    if instrument is not None and not isinstance(instrument, Instrument):
+        raise TypeError("instrument must be an Instrument")
+    if ticker is not None:
+        if not isinstance(ticker, str) or not ticker.strip():
+            raise ValueError("Ticker must be a non-empty string")
+        symbol = ticker.strip().upper()
+        if (
+            instrument is not None
+            and instrument.symbol.strip().upper() != symbol
+        ):
+            raise ValueError("Ticker and instrument symbols conflict")
+        if instrument is None:
+            return Instrument(symbol)
+    return deepcopy(instrument)
 
 
 @dataclass
@@ -71,6 +120,9 @@ class TradingStrategy:
         self.config = config if config else TradingConfig()
         self.portfolio = pd.DataFrame()
         self.metrics = {}
+        self.instrument: Optional[Instrument] = None
+        self.metadata = DataMetadata()
+        self._grid_snapshot: Optional[pd.DataFrame] = None
 
     def load_data(
         self,
@@ -78,49 +130,77 @@ class TradingStrategy:
         ticker: str = None,
         start: str = None,
         end: str = None,
+        *,
+        instrument: Optional[Instrument] = None,
+        metadata: Optional[DataMetadata] = None,
     ) -> None:
-        """Load and validate price data from DataFrame or Yahoo Finance."""
-        if price_data is not None:
-            # Use provided DataFrame
-            if not {"date", "close"}.issubset(price_data.columns):
-                raise ValueError("Data must have 'date' and 'close' columns")
-            self.price_data = price_data.set_index("date").sort_index()
-            self._validate_data(self.price_data, ticker or "provided_data")
-        elif ticker and start and end:
-            # Validate ticker
-            if not isinstance(ticker, str) or not ticker.strip():
-                raise ValueError("Ticker must be a non-empty string")
+        """Load daily OHLCV/features from a DataFrame or Yahoo Finance.
 
-            # Fetch data from Yahoo Finance
+        Args:
+            price_data: Entire frame with datetime date and required close.
+                Missing OHL logs a warning; volume and custom columns are optional.
+            ticker: Optional symbol, compared with an explicit instrument.
+            start: Yahoo request start; descriptive only for supplied data.
+            end: Yahoo request end; descriptive only for supplied data.
+            instrument: Identity; unknown when neither it nor ticker is supplied.
+            metadata: Descriptive labels; omitted values are not inferred from attrs.
+
+        Raises:
+            ValueError: Missing source, conflicting identity, or invalid data.
+        """
+        if self._grid_snapshot is not None:
+            instrument = self.instrument if instrument is None else instrument
+            metadata = self.metadata if metadata is None else metadata
+        self.instrument = resolve_instrument(ticker, instrument)
+        if metadata is not None and not isinstance(metadata, DataMetadata):
+            raise TypeError("metadata must be DataMetadata")
+        self.metadata = (
+            deepcopy(metadata) if metadata is not None else DataMetadata()
+        )
+        symbol = (
+            self.instrument.symbol.strip().upper() if self.instrument else None
+        )
+        if price_data is not None:
+            if (
+                self._grid_snapshot is not None
+                and type(self)._validate_data is TradingStrategy._validate_data
+                and price_data.equals(self._grid_snapshot)
+            ):
+                self.price_data = price_data.set_index("date").copy(deep=True)
+            else:
+                self.price_data = self._normalize_data(
+                    price_data, symbol or "provided_data"
+                )
+        elif symbol and start and end:
             try:
-                # Ensure ticker is uppercase and stripped
-                ticker = ticker.strip().upper()
-                df = yf.download(
-                    ticker,
+                data = yf.download(
+                    symbol,
                     start=start,
                     end=end,
                     progress=False,
                     auto_adjust=True,
+                ).copy(deep=True)
+                if data.empty:
+                    raise ValueError(f"No data retrieved for ticker {symbol}")
+                if isinstance(data.columns, pd.MultiIndex):
+                    data.columns = data.columns.get_level_values(0)
+                market_names = {
+                    "Open": "open",
+                    "High": "high",
+                    "Low": "low",
+                    "Close": "close",
+                    "Volume": "volume",
+                }
+                data = data.rename(columns=market_names)
+                data.index = pd.to_datetime(data.index)
+                data.index.name = "date"
+                self.price_data = self._normalize_data(
+                    data.reset_index(), symbol
                 )
-                if df.empty:
-                    raise ValueError(f"No data retrieved for ticker {ticker}")
-
-                # Flatten MultiIndex columns if present
-                if isinstance(df.columns, pd.MultiIndex):
-                    df.columns = df.columns.get_level_values(0)
-
-                # Prepare data in required format
-                self.price_data = pd.DataFrame(
-                    {"date": df.index, "close": df["Close"]}
-                )
-                self.price_data["date"] = pd.to_datetime(
-                    self.price_data["date"]
-                )
-                self.price_data = self.price_data.set_index("date").sort_index()
-
-                # Validate fetched data
-                self._validate_data(self.price_data, ticker)
-
+                if metadata is None:
+                    self.metadata = DataMetadata(
+                        source="yfinance", interval="1d", price_basis="adjusted"
+                    )
             except Exception as error:
                 raise ValueError(
                     f"Failed to fetch data from Yahoo Finance: {error}"
@@ -131,8 +211,45 @@ class TradingStrategy:
                 "with start and end dates"
             )
 
+    def _normalize_data(self, data: pd.DataFrame, label: str) -> pd.DataFrame:
+        """Own the single built-in normalization and validation boundary."""
+        if not {"date", "close"}.issubset(data.columns):
+            raise ValueError("Data must have 'date' and 'close' columns")
+        if not pd.api.types.is_datetime64_any_dtype(data["date"].dtype):
+            raise ValueError("Data date values must be datetime-valued")
+        if data["date"].isna().any():
+            raise ValueError("Data date values must not be missing")
+        normalized = data.set_index("date").sort_index().copy(deep=True)
+        self._validate_data(normalized, label)
+        return normalized
+
+    def _load_snapshot(
+        self,
+        snapshot: pd.DataFrame,
+        ticker: Optional[str],
+        instrument: Optional[Instrument],
+        metadata: DataMetadata,
+    ) -> None:
+        """Adopt validated grid data or invoke a legacy custom loader.
+
+        Unchanged input reuses normalization; custom loaders retain control of
+        their inputs and receive only historical price_data/ticker keywords.
+        Context is scoped to this call so subsequent public loads replace it.
+        """
+        self.instrument = deepcopy(instrument)
+        self.metadata = deepcopy(metadata)
+        owned = snapshot.copy(deep=True)
+        self._grid_snapshot = snapshot
+        try:
+            self.load_data(price_data=owned, ticker=ticker)
+        finally:
+            self._grid_snapshot = None
+
     def _validate_data(self, data: pd.DataFrame, ticker: str) -> None:
         """Perform pre-checks and sanity validation on price data."""
+        missing = [name for name in ("open", "high", "low") if name not in data]
+        if missing:
+            logger.warning("Missing OHL columns: %s", ", ".join(missing))
         min_data_points = 200  # Enough for long moving averages
         if len(data) < min_data_points:
             raise ValueError(

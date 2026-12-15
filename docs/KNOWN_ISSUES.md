@@ -59,8 +59,8 @@ unit-signal changes.
 ## Data, strategy, and execution contracts
 
 - `load_data(price_data=...)` requires `date` and `close`, but does not convert
-  provided dates to datetime or explicitly validate duplicate dates or numeric
-  types. Date-gap checks assume a datetime-like index. Execution separately
+  provided dates to datetime or comprehensively validate duplicate dates and
+  numeric types. Nondatetime/missing dates are rejected. Execution separately
   rejects nonfinite and nonpositive prices.
 - Up to 5% missing closes are forward-filled; leading missing values can remain.
   Execution now rejects unresolved missing prices; define whether loading should
@@ -94,7 +94,8 @@ unit-signal changes.
   key change. Snapshot CSV and metadata JSON record exact input bytes/hash and
   run settings/outcomes for inspection and reuse.
 - **Explicit Yahoo price basis:** the provider call now sets `auto_adjust=True`
-  and consumes adjusted daily `Close`, instead of relying on a provider default.
+  and retains adjusted daily OHLC plus provider volume, instead of relying on
+  a provider default.
   Metadata records that choice. Provider-adjusted prices include split/dividend
   adjustments; the engine adds no separate dividend payment. There is no runtime
   price-basis selector.
@@ -106,8 +107,15 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 
 ## Remaining orchestration and library limitations
 
-- The backtester still has no direct public DataFrame input; BYOD is supported
-  through the strategy layer. A reusable input API remains future work.
+- Daily single-instrument DataFrame input is supported in strategies and grids,
+  with optional OHLCV, scalar features, and descriptive metadata. Optional market
+  cells remain unvalidated in the frame; consuming strategies own their feature
+  requirements. Typed bars reject malformed numeric values when consumed.
+  Nested mutable features, file adapters, calendars, resampling, multiasset
+  execution, and generic dtype-restoring CSV readers remain outside this API.
+- Lazy immutable bars do not enable event dispatch or intrabar execution.
+  Availability and fill timing still need a separate contract; OHLC alone does
+  not determine the path within a bar. Metadata does not change annualization.
 - Per-configuration exceptions are recorded and printed rather than re-raised.
   Library callers must inspect failure attributes; CSV results do not retain
   DataFrame attributes. Snapshot JSON retains recorded run outcomes.
