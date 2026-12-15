@@ -18,7 +18,8 @@ accounting flow below.
 | `backtester.py` | Sequential parameter evaluation and ranking by Sharpe ratio. |
 | `base_strategy.py` | Configuration, data loading and validation, lazy bar iteration, vectorized execution, basic metrics, and CSV export. |
 | `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
-| `event_strategy.py` | Independent event callback contract, immutable targets/decisions/configuration, and execution/policy enums; no event engine. |
+| `event_strategy.py` | Independent event callback contract, immutable state/context/targets/decisions/configuration, and execution/policy enums. |
+| `trading_ledger.py` | Engine-owned fractional net-position accounting and immutable ordered audit records; no event loop. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
 | `performance.py` | Portfolio analysis, optional metrics, and pure stake comparisons. |
@@ -174,9 +175,9 @@ dataset metadata stay on the strategy, not each bar.
 
 The iterator is an in-memory data interface, not event dispatch or file streaming.
 The timestamp labels an observation, not inferred availability. The event
-callback interface below is available; runtime trading state, dispatch,
-interval boundaries, fills, and engine look-ahead protection remain separate
-work. Vectorized execution below is unchanged.
+callback interface and explicit-fill ledger below are available; dispatch,
+interval boundaries and engine look-ahead protection remain separate work.
+Vectorized execution below is unchanged.
 
 ## Strategy extension and execution
 
@@ -232,10 +233,8 @@ It accepts an optional frozen `EventConfig` and requires only
 `on_bar(bar: OHLCVBar, state: TradingState) -> Optional[StrategyDecision]`.
 It does not inherit `TradingStrategy`, expose a full-frame loader, or require
 `generate_signals`. Existing SMA/EMA strategies need no callback. `TradingState`
-is deliberately an opaque, type-checking-only forward declaration until Task 2;
-no missing state module is imported at runtime. During this interface-only
-increment, `typing.get_type_hints` callers must supply `TradingState` through
-`localns`. Task 2 will replace the declaration with its actual immutable model.
+is a concrete frozen dataclass in the same module; `typing.get_type_hints`
+resolves it at runtime without a caller-supplied namespace.
 
 `ExposureTarget(fraction)` and `CashTarget(amount)` are frozen values describing
 TOTAL signed desired positions, not trade deltas. Both reject booleans, strings,
@@ -261,9 +260,10 @@ These policies describe the approved future engine contract, not implemented
 simulation. Before the first target the planned account stays flat; callback
 `None` retains an instruction rather than cancelling it. Completed-bar decisions
 are intended for the next opening. Opening conflict policy never uses future
-intrabar prices. No public stop payload, ledger, state snapshot, or event loop
-is delivered here. The [canonical plan](plans/event-driven-execution.md) owns
-the remaining execution semantics; external feature causality remains the
+intrabar prices. No public stop payload or event loop is delivered here;
+state and accounting primitives are described below. The
+[canonical plan](plans/event-driven-execution.md) owns the remaining execution
+semantics; external feature causality remains the
 strategy author's responsibility.
 
 `Backtester.run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` defaults
@@ -275,6 +275,75 @@ explaining that execution awaits Task 3. A class on the wrong route records a
 strategy construction or data acquisition and preserve grid failure counts;
 there is no automatic detection or fallback. Empty grids attempt no runs.
 The existing snapshot cache and vectorized economics remain unchanged.
+
+### Event state and audit ledger
+
+`TradingState` exposes the observation `timestamp`, optional `Instrument`, cash,
+equity, signed fractional quantity, signed marked value and actual exposure,
+average entry (None when flat), gross realized/unrealized price P&L, cumulative
+fees, both policy enums, and frozen `TradingContext`. The context holds optional
+active/pending `TargetInstruction(decision_id, target)` values and a tuple of
+opaque protection IDs. Those IDs describe internal context, not stop submission
+or trigger support. A caller-owned sequence of IDs is copied to a tuple.
+Snapshots contain neither completed-trades lists nor accumulated bar/journal
+history; constructing one takes constant space with respect to run length.
+
+`FillLedger(EventConfig(...), instrument=None)` is mutable engine-owned state in
+`trading_ledger.py`. Do not pass it to callbacks. Its operations are:
+
+- `fill(quantity, price, *, timestamp, phase=ExecutionPhase.OPENING,
+  reason="target rebalance", parent_id=None)` applies an explicit signed quantity
+  delta and returns a tuple of new immutable `AuditRecord` values. It does not
+  size targets or enforce target funding bounds; the Task3 caller owns those.
+  With an active target, the default parent is its originating decision ID.
+- `snapshot(timestamp, price)` marks holdings without mutating balances, adding
+  fills, or copying the journal. At positive equity actual exposure is signed
+  marked value divided by equity; flat zero-equity accounts report zero exposure.
+  Nonfinite/negative equity and nonflat zero-equity marks fail explicitly.
+- `record(kind, AuditLocation(timestamp, phase, reason, parent_id=None), *,
+  decision=None, context=None)` appends a decision, action, cancellation,
+  rejection, or final unfilled outcome. Only DECISION accepts/requires a
+  `StrategyDecision`. Optional replacement context must reference preceding
+  matching journal decisions. Accounting stays unchanged. Scheduling, policy
+  ordering, cancellations and rejection recording remain the engine's duty.
+- `journal` exports an immutable tuple on demand. It is separate from callback
+  state; exports copy record references, never mutable records. Earlier exports
+  do not grow when new records are appended.
+
+Each journal record has a deterministic one-based `record_id`, kind,
+`AuditLocation`, before/after `AccountBalance`, before/after instruction context,
+and immutable `EventConfig` (including fee and policy settings). Fill records
+add signed quantity, price, fee, portion label, and shared `fill_id`. Decision
+records retain the typed target. Parent IDs must reference existing local records.
+The timestamp remains the original bar label, including timezone/nanoseconds;
+`ExecutionPhase` distinguishes OPENING, INTRABAR, CLOSE and FINAL without
+inventing an exchange-open time. Independent identical ledgers emit equal
+records; no process-global IDs or wall-clock timestamps enter this journal.
+
+The accounting follows the [canonical plan](plans/event-driven-execution.md#state-accounting-and-audit).
+Fees equal absolute traded quantity times fill price times basis points / 10000
+and debit cash separately from gross price P&L and entry basis. Same-side
+additions weight entry by absolute quantities; reductions retain entry; closing
+clears it. Reversals emit adjacent close/open records sharing the first record's
+ID as `fill_id` and the same causal parent. Their allocated fees sum to the
+single fill cost, and the close's after-balance is the open's before-balance.
+Exact zero deltas generate no fee or fill record; small nonzero deltas are not
+silently treated as flat. Invalid fills leave balances and journal unchanged,
+including failures on a reversal's resulting account.
+
+For example, initial capital 3000 with zero fees and buys of 10 at 100 and 10 at
+120 gives entry 110. Selling 5 at 130 leaves cash 1450, quantity 15, realized P&L
+100 and unrealized P&L 300. At 130, holdings are worth 1950 and equity is 3400.
+Both cash-plus-holdings and initial-capital-plus-gross-P&L-minus-fees reconcile.
+Short proceeds credit cash while negative holdings remain liabilities in equity.
+
+This is one averaged position in a single instrument/account currency, using
+fractional units. There is no lot accounting, futures multiplier, FX, borrow,
+margin, interest, slippage or automatic liquidation. Ledger primitives are not
+integrated into `Backtester` yet: ON_BAR retains Task1's explicit failure until
+Task3. Existing vectorized accounting, metrics and frequency contracts remain
+unchanged. `exposure.allocate_portfolio` models returns and is intentionally
+not used for cash/quantity fills.
 
 ## Metric definitions
 

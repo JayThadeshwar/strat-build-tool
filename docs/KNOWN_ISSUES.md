@@ -117,8 +117,9 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
 - Lazy immutable bars do not enable event dispatch or intrabar execution.
   Independent event interfaces and explicit enums are available, but ON_BAR
   records not-implemented grid failures until the planned event loop arrives.
-  `TradingState` remains an opaque type-only declaration until Task 2; runtime
-  annotation resolution requires an explicit local namespace. The
+  Concrete immutable `TradingState` and an explicit-fill averaged ledger are
+  available; target sizing/funding, loop orchestration and native protection
+  execution are still pending. The ledger alone is not an event backtest. The
   [approved plan](plans/event-driven-execution.md) defines future fill timing;
   OHLC alone does not determine the path within a bar. Interval metadata never
   selects a factor; declared non-daily or unrecognized intervals require an
