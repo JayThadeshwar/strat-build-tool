@@ -142,13 +142,66 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   Pylint scores above 9.5 in both runtime/full Python scopes, and a fresh read-only
   Codex review for substantive changes, with a documented small-change exception.
   Black/Pylint are not declared in Poetry yet; the workflow gives
-  a pinned isolated bootstrap. Adding them to the manifest/lockfile, CI, a unified
-  check command, and strict type checking remain follow-ups.
+  a pinned isolated bootstrap and shared `scripts/quality.py` gate. Persistent
+  development-tool pins, contributor command integration, and CI remain the
+  [queued pilot](tasks/quality-gate-pilot.md); strict type checking is separate
+  future work.
+- The [local Ralph controller](RALPH.md) depends on installed/authenticated Codex,
+  Git remote access, and the development tools. Offline process tests do not
+  establish live model or remote-push success. It prepares a copy-ready PR
+  description but does not create or merge PRs. Dependencies wait for verified
+  default-branch ancestry; a squash merge requires explicit resolution/evidence.
+  Reports BUG-0003 through BUG-0018 are resolved on the committed task branch;
+  see the [verification record](plans/ralph-task-runner.md#verification). The
+  branch is not merged or released.
+  [BUG-0003](bugs/BUG-0003-unreviewed-commit-hook-publication.md) records a
+  resolved publication-gate gap reproduced while developing the runner: a Git
+  commit hook changed the checked tree and the initial implementation pushed it. The report
+  tracks post-commit verification and its regression evidence.
+  [BUG-0004](bugs/BUG-0004-distinct-failures-stop-task-queue.md) tracks a premature
+  queue stop when different failures in one checker shared a repeat key. The
+  diagnostic-identity fix preserves the quality gates; issue matching remains
+  best effort, especially for incomplete output and model-assigned review IDs.
+  Independent review also identified
+  [BUG-0005](bugs/BUG-0005-stale-commit-after-revalidation.md), stale publication
+  state after revalidation, and
+  [BUG-0006](bugs/BUG-0006-interrupted-style-attempt-eligibility.md), lost style
+  repair eligibility after an interrupted model call. Their reports retain
+  current fix and verification status.
+  [BUG-0007](bugs/BUG-0007-review-prose-schema-assumption.md) records the installed
+  CLI's prose-only formal review and the separate structured assessment. An actual
+  corrected two-call run retained three findings and correctly rejected approval.
+  [BUG-0008](bugs/BUG-0008-cross-task-clarification-context.md) records isolation
+  of resume clarifications by task rather than copying whole-queue answers.
+  Further review found interrupted-worker cleanup
+  ([BUG-0009](bugs/BUG-0009-controller-termination-leaves-worker.md)), post-hook
+  branch/ref identity
+  ([BUG-0010](bugs/BUG-0010-hook-branch-switch-publishes-wrong-ref.md)), and
+  retryable description persistence
+  ([BUG-0011](bugs/BUG-0011-description-write-prevents-recovery.md)) gaps. The
+  linked reports distinguish observed probes, fix status, and regression results.
+  [BUG-0012](bugs/BUG-0012-disclosed-limitations-block-clean-review.md) tracks an
+  assessment prompt that incorrectly elevated accepted disclosed limitations
+  into blockers despite an explicitly clean formal review. Required acceptance
+  criteria and actionable findings remain the approval boundary.
+  Latest review follow-ups cover pending-verification retry
+  ([BUG-0013](bugs/BUG-0013-verification-retry-consumes-implementation.md)), complete
+  finding identities ([BUG-0014](bugs/BUG-0014-incomplete-review-blocker-mapping.md)),
+  and immediate stopping on malformed/tooling evidence
+  ([BUG-0015](bugs/BUG-0015-quality-infrastructure-authorizes-repair.md)).
+  Further confirmed review claims cover repairable source diagnostics being
+  mistaken for infrastructure failure
+  ([BUG-0016](bugs/BUG-0016-source-failures-stop-as-infrastructure.md)), current-task
+  clarifications missing from final review
+  ([BUG-0017](bugs/BUG-0017-final-review-omits-task-clarifications.md)), and untracked
+  task files omitted from the whitespace gate
+  ([BUG-0018](bugs/BUG-0018-untracked-files-skip-whitespace-check.md)).
 - Some optional arguments have annotations that omit `None`, and not all public
   interfaces have complete annotations. Address these with the future typing
   baseline rather than incidental API changes.
 - The repository ignore file now covers generated results, Python/tool caches,
-  `.venv`, and editor settings. Keep new generated artifacts out of commits.
+  `.venv`, local `.ralph` state, and editor settings. Keep new generated artifacts
+  out of commits.
 - The original README claimed MIT licensing, but no license file is tracked.
   The owner must confirm and add the intended license before distribution.
 

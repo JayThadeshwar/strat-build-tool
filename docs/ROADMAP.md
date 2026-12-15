@@ -60,8 +60,11 @@ other limitations remain in [known issues](KNOWN_ISSUES.md).
 Poetry is retained. Ruff and pytest are configured, with an initial offline
 regression suite covering execution, metrics, data loading, and orchestration.
 [Test goals](../tests/README.md) describe passing contracts and regression
-coverage for corrected defects. CI, distribution checks, strict type checks, and a unified local
-check command remain follow-ups.
+coverage for corrected defects. The shared quality script and local
+[task controller](RALPH.md) automate the current workflow. Persistent development
+tool pins, contributor command integration, and CI are scoped in the
+[queued pilot](tasks/quality-gate-pilot.md); distribution and strict type checks
+remain separate follow-ups.
 
 Production work would require its own design and validation effort around
 execution, persistence, failure recovery, monitoring, and operational controls.

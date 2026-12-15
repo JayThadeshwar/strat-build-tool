@@ -5,6 +5,13 @@ This is the mandatory workflow linked from [AGENTS.md](../AGENTS.md).
 user instructions control scope: local-only, review-only, or no-push requests
 override the normal commit/push sequence.
 
+[Ralph](RALPH.md) can run an approved local Markdown task queue through this
+workflow. It owns validation and publication, uses fresh ephemeral agents, and
+applies bounded attempts, time, and scope amendments. Its operator guide and
+[task template](tasks/TEMPLATE.md) define queue usage without changing this
+policy. Ralph reviews every queued task; the small-change exception below still
+applies to work outside that controller.
+
 ## Start an independent task
 
 Start a fresh agent session with no inherited previous-task conversation. Do
@@ -148,65 +155,28 @@ Poetry itself does not receive the temporary `PYTHONPATH`.
 task_quality_tools="$(mktemp -d)"
 poetry run python -m pip install --disable-pip-version-check --no-cache-dir \
   --target "$task_quality_tools" black==26.12.0 pylint==4.2.0
-poetry run python - "$task_quality_tools" <<'PY'
-import json
-import os
-from pathlib import Path
-import subprocess
-import sys
-
-tool_dir = Path(sys.argv[1]).resolve()
-env = os.environ.copy()
-env["PYTHONPATH"] = os.pathsep.join([str(tool_dir), str(Path.cwd())])
-env["BLACK_CACHE_DIR"] = str(tool_dir / "black-cache")
-env["PYLINTHOME"] = str(tool_dir / "pylint-cache")
-raw_paths = subprocess.check_output(
-    ["git", "ls-files", "--cached", "--others", "--exclude-standard",
-     "-z", "--", "*.py"]
-)
-all_files = sorted({
-    os.fsdecode(path) for path in raw_paths.split(b"\0")
-    if path and Path(os.fsdecode(path)).is_file()
-})
-runtime_files = [path for path in all_files if not path.startswith("tests/")]
-for module in ("black", "pylint"):
-    subprocess.run(
-        [sys.executable, "-m", module, "--version"], env=env, check=True
-    )
-subprocess.run(
-    [sys.executable, "-m", "black", "--check", "--workers=1",
-     "--line-length=80", "--target-version=py39", *all_files],
-    env=env, check=True,
-)
-options = [
-    "--rcfile=/dev/null", "--max-line-length=80", "--py-version=3.9",
-    "--persistent=n", "--reports=n", "--score=y", "--output-format=json2",
-]
-for scope, paths in (("runtime", runtime_files), ("all", all_files)):
-    if not paths:
-        raise SystemExit(f"Empty Pylint scope: {scope}")
-    command = [sys.executable, "-m", "pylint", *options, *paths]
-    print(scope, command, flush=True)
-    result = subprocess.run(command, env=env, capture_output=True, text=True)
-    print(result.stdout)
-    print(result.stderr, file=sys.stderr)
-    report = json.loads(result.stdout)
-    stats = report["statistics"]
-    counts = stats["messageTypeCount"]
-    if (result.returncode < 0 or result.returncode & 35
-            or not (stats["score"] > 9.5)
-            or counts["error"] or counts["fatal"]):
-        raise SystemExit(f"Pylint gate failed: {scope}")
-    print(f"{scope} Pylint score: {stats['score']}")
-PY
+poetry run python -m scripts.quality --tools-dir "$task_quality_tools" \
+  --json-output /private/tmp/strat-build-quality.json
 ```
 
-The bitmask `35` rejects Pylint fatal, error, and usage-error exit bits; warnings,
-conventions, and refactors are assessed by the strict score. JSON parse/schema
-errors also stop this recipe. Check the displayed file lists for scope accuracy;
-the recipe classifies files outside `tests/` as runtime. Adjust that classification
-if future test directories move, without excluding Python files from the full
-run or using different Pylint options between scopes.
+The shared `scripts/quality.py` command runs the Poetry lock check, Ruff lint
+and format checks, pytest, Git whitespace checks, Black, and both Pylint scopes.
+It does not install tools. `--repo PATH` selects the checked repository;
+`--timeout SECONDS` supplies one total subprocess budget (default 600 seconds).
+The default repository is the current working directory. Exit 0 means all checks
+passed, 1 means a failed gate, and 2 means invalid command arguments.
+
+`--json-output PATH` saves commands, actual file lists, tool versions, outputs,
+Pylint scores, and failure names, then prints a concise result. Without it the
+command prints the complete JSON report. Store reports outside tracked files.
+The script excludes tests from the runtime scope, includes them in the full
+scope, and uses identical Pylint options. Review file lists for scope accuracy
+when adding new directories. Invocation or malformed JSON failures block the
+check just like missing tools; warning/refactor exit bits alone do not fail a
+Pylint scope whose strict score and error/fatal checks pass.
+Black/Pylint use the selected repository's interpreter from
+`poetry env info --executable`, keeping its project dependencies visible even
+when a controller invokes the script from another checkout.
 
 If any required tool, dependency, or gate is unavailable or fails, finish the
 reviewable local work and report the precise blocker and evidence. Do not claim
@@ -309,7 +279,6 @@ instructions and placeholders. Use the same template when creating a PR.
 ## Suggested follow-ups
 
 In separate scoped changes, consider pinning Black/Pylint through Poetry and
-adding one check command plus CI that enforces both Pylint scopes and the strict
-threshold. Preserve these gates when automating them. A short task template
-could standardize acceptance criteria and make fresh-session handoffs easier;
-it should not require a plan for every small task.
+adding CI and a convenient contributor command around the shared quality script.
+The [approved pilot](tasks/quality-gate-pilot.md) scopes that follow-up and waits
+until the runner is merged. Preserve both Pylint scopes and the strict threshold.

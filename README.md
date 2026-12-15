@@ -176,6 +176,7 @@ strat-build-tool/
 │   ├── ma_strategy.py     # SMA strategy
 │   └── ema_strategy.py    # EMA strategy
 ├── main.py                # Online example and strategy comparison
+├── scripts/               # Local task controller and quality gate
 ├── pyproject.toml         # Project metadata and dependencies
 ├── poetry.lock            # Locked dependency versions
 ├── AGENTS.md              # Agent workflow and repository rules
@@ -235,6 +236,15 @@ changes. The workflow defines a review exception for small, low-risk changes.
 Black/Pylint
 need the [isolated bootstrap](docs/WORKFLOW.md#black-and-pylint-gates); they are
 not installed by the Poetry command above. CI remains follow-up work.
+After provisioning, `poetry run python -m scripts.quality` runs the shared checks;
+the workflow documents temporary-tool and JSON-evidence options.
+
+[Ralph](docs/RALPH.md) provides a manually started local queue for approved
+Markdown development tasks. It uses isolated task branches/worktrees and fresh
+Codex processes, enforces checks and review, then pushes the branch and prepares
+a completed PR description. It does not create or merge PRs. The
+[quality/CI pilot](docs/tasks/quality-gate-pilot.md) remains queued until the
+runner is merged into the default branch.
 
 The [roadmap](docs/ROADMAP.md) links all five current GitHub issues covering
 visualization, parallel execution, walk-forward optimization, event-driven
