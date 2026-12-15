@@ -1,10 +1,35 @@
 # Mean reversion with native stops: issue #6 Task 6
 
-Status: approved for Ralph implementation on 2026-12-15, after verified
-publication of native stops. The [queue](../tasks/native-stops-queue.json) runs
-5A, 5B and then this task on stacked branches without waiting for merges.
+Status: implemented locally on 2026-12-15; controller quality gates, independent
+review and publication remain pending. The [queue](../tasks/native-stops-queue.json)
+runs 5A, 5B and then this task on stacked branches without waiting for merges.
 The [task file](../tasks/mean-reversion-stop-strategy.md) supplies acceptance
 criteria; the [native-stop plan](native-stops.md) owns protection semantics.
+
+## Local implementation evidence
+
+The strategy, 240-row offline module and focused deterministic tests implement
+the contract below without changing engine accounting, policies or the loader.
+`poetry run pytest -q tests/test_mean_reversion_strategy.py` initially produced
+58 behavioral failures against a no-op strategy scaffold (missing validation,
+decisions and fills). The expanded scaffold run produced 71 failures and one
+pass. The example test first failed because its scaffold returned zero rows.
+After implementation, the two new test files passed all 73 cases. The focused
+event/stop regression command also passed all 445 cases:
+
+```sh
+poetry run pytest -q tests/test_mean_reversion_strategy.py \
+  tests/test_mean_reversion_example.py tests/test_event_strategy.py \
+  tests/test_event_execution.py tests/test_event_protection.py \
+  tests/test_stop_lifecycle.py tests/test_native_stops.py \
+  tests/test_native_stop_grids.py
+poetry run python -m examples.mean_reversion_with_stop
+```
+
+The offline command exited zero and printed all three scenarios, final equity
+946.699299 and fees 2.950384. No qualifying defect was found; bug reports/index
+are unchanged. This worker has not run the controller-owned full quality gate
+or independent review and claims no Pylint scores, commit or publication.
 
 ## Strategy behavior
 

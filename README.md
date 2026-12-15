@@ -20,6 +20,8 @@ backtests from a source checkout. Production trading is a future direction.
   fills, fees, instruction changes, rejections and final unfilled decisions.
 - Run simple moving average (SMA) and exponential moving average (EMA)
   strategies, or implement a custom strategy.
+- Run the long-only `MeanReversionWithStopLoss` event strategy and its offline
+  worked example using native protection.
 - Choose proportional/compounding or fixed cash exposure.
 - Evaluate parameter grids sequentially and rank results by Sharpe ratio.
 - Calculate total return, annual return, Sharpe ratio, maximum drawdown, and
@@ -166,6 +168,68 @@ are outside the isolation contract. Metadata is descriptive: labels do not
 change prices or currencies, or select an annualization factor. Regular
 non-daily inputs require an explicit factor as described below.
 
+## Offline mean reversion with native stops
+
+From the repository root, run:
+
+```sh
+poetry run python -m examples.mean_reversion_with_stop
+```
+
+The [example](examples/mean_reversion_with_stop.py) uses 240 deterministic daily
+OHLC rows, explicit `ExecutionMode.ON_BAR`, initial capital 1000 and 10-bps
+per-fill fees. It prints parameters, engine configuration, a metrics summary,
+final holdings/fees and selected decision, stop and fill audit records from
+`run_portfolios` and `run_journals`. It makes no downloads or file exports.
+The synthetic scenarios show a normal mean exit, an intrabar stop and an opening
+gap stop. The existing Yahoo example in `main.py` is separate.
+
+Import the strategy with
+`from strategies.mean_reversion_strategy import MeanReversionWithStopLoss`.
+Its constructor accepts these parameters and optional `config=EventConfig(...)`;
+the same parameter names work in a `Backtester.run_backtest` grid:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `lookback` | `20` | Integer of at least two; completed closes in the SMA, including the current close. |
+| `entry_threshold` | `0.02` | Enter only when flat and `close < SMA * (1 - entry_threshold)`; equality does not enter. |
+| `stop_distance` | `0.05` | Attach `EntryRelativeStop(0.05)`, resolved by the engine from the actual fill. |
+| `entry_target` | `ExposureTarget(0.5)` | Positive equity fraction, or positive `CashTarget(amount)` in account currency. |
+
+`entry_threshold` and `stop_distance` must be finite, nonboolean and strictly
+between zero and one.
+Entry targets reuse the shared typed validation and must be positive; cash
+targets still fail if the engine cannot fund them including fees. Event targets
+are not rescaled by the legacy `stake` setting.
+
+The strategy waits for `lookback` closes. While long it requests a zero target
+when `close >= SMA`; otherwise it returns `None` and keeps existing protection.
+Each grid/run creates a fresh strategy and bounded close window. Direct engine
+callers should also construct a new strategy for each run.
+
+```mermaid
+flowchart LR
+    C[Completed close and current state] --> D[Rolling SMA decision]
+    D --> O[Next open: engine target fill]
+    O --> S[Engine native stop protection]
+    S --> C
+```
+
+For example, nineteen closes of 100 followed by 97 give SMA 99.85 and request
+entry. A next-open fill at 98 resolves a 5% stop at 93.1, independent of the
+signal close. A low of 92 triggers at 93.1; an already-active stop facing an
+opening gap to 90 exits at 90. A stop clears stale targets. A fresh qualifying
+close may request entry at the following open; there is no cooldown or automatic
+same-bar reopening. A final close decision remains unfilled without another open.
+
+Default `EVERY_BAR`, `AFTER_FILL`, `KEEP_PRICE` and `STOP_FIRST` policies remain
+in effect, including in this example. Holding `None` does not disable automatic
+rebalancing or its fees. Public policy overrides still control activation,
+rebasing and opening conflicts. OHLC does not reveal the intrabar path; this
+worked example establishes neither robustness nor profitability. See
+[execution contracts](docs/ARCHITECTURE.md#stop-lifecycle-task-5a) for the engine's
+price, fee and audit rules.
+
 ## Frequency-aware analysis
 
 Set `periods_per_year=` on `TradingConfig`, or as a keyword-only argument to
@@ -282,7 +346,9 @@ strat-build-tool/
 ├── exposure.py            # Proportional and fixed cash portfolio construction
 ├── strategies/
 │   ├── ma_strategy.py     # SMA strategy
-│   └── ema_strategy.py    # EMA strategy
+│   ├── ema_strategy.py    # EMA strategy
+│   └── mean_reversion_strategy.py # Long-only event strategy with native stops
+├── examples/mean_reversion_with_stop.py # Offline event example and audit
 ├── main.py                # Online example and strategy comparison
 ├── scripts/               # Local task controller and quality gate
 ├── pyproject.toml         # Project metadata and dependencies
