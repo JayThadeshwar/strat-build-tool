@@ -269,12 +269,15 @@ instructions and placeholders. Use the same template when creating a PR.
 ## Continuous integration
 
 [Quality CI](../.github/workflows/quality.yml) installs Poetry 2.1.3 and the
-locked development dependencies on Ubuntu 24.04 with Python 3.11. Pushes, pull
-requests, and manual dispatch run `poetry run python -m scripts.quality` and
-upload its complete JSON report, including failed checks. The job uses the
+locked development dependencies on Ubuntu 24.04 with Python 3.11. Pull requests,
+pushes to `main`, and manual dispatch run `poetry run python -m scripts.quality`
+and upload its complete JSON report, including failed checks. The job uses the
 script's unchanged policy and exit status; there is no second score parser,
 reduced test selection, or CI-only suppression. The tests use deterministic
 offline inputs; dependency installation still uses the network.
+
+Feature-branch pushes run CI through an open pull request; they do not trigger
+a separate push run. Pushes to `main` retain validation after a merge.
 
 Remote CI results remain unobserved until an actual run is inspected. Local
 checks do not establish remote success. CI does not launch the independent

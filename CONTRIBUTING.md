@@ -37,7 +37,8 @@ Black 26.12.0 and Pylint 4.2.0 are pinned in the development group with Python
 `>=3.11` markers. Older interpreters omit those tools and cannot run the complete
 gate. Use Python 3.11 for development and CI without inferring library support
 on other versions. The [CI workflow](.github/workflows/quality.yml) runs the same
-shared command on pushes and pull requests and saves its JSON evidence.
+shared command on pull requests, pushes to `main`, and manual dispatch, and
+saves its JSON evidence.
 Remote CI success remains unobserved. Complete the separate review gate before
 committing and pushing.
 See [test goals](tests/README.md) for coverage, fixture design,
