@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "ohlcv-data-input",
+      "path": "ohlcv-data-input.md",
+      "branch": "feat-ohlcv-data-input",
+      "depends_on": []
+    },
+    {
+      "id": "frequency-aware-metrics",
+      "path": "frequency-aware-metrics.md",
+      "branch": "feat-frequency-aware-metrics",
+      "depends_on": ["ohlcv-data-input"]
+    }
+  ]
+}

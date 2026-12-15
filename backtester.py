@@ -13,25 +13,46 @@ from typing import Any, Dict, List, Optional, Tuple, Type
 import pandas as pd
 import yfinance as yf
 
-from base_strategy import TradingConfig, TradingStrategy
+from base_strategy import TradingConfig, TradingStrategy, resolve_instrument
+from data_models import DataMetadata, Instrument
 from performance import PerformanceAnalyzer
 
 
 class Backtester:
-    """Generic tool to backtest trading strategies with different parameters."""
+    """Evaluate daily single-instrument grids against one owned snapshot.
+
+    A keyword-only price_data frame takes precedence over ticker/start/end and
+    is copied at construction, then validated lazily. Optional Instrument and
+    DataMetadata models describe the input without changing execution. Existing
+    positional Yahoo calls retain their order and defaults.
+    """
 
     def __init__(
         self,
-        ticker: str,
-        start: str,
-        end: str,
+        ticker: Optional[str] = None,
+        start: Optional[str] = None,
+        end: Optional[str] = None,
         initial_cash: float = 100000.0,
         stake: float = 50000.0,
         commission: float = 0.001,
         optional_metrics: List[str] = None,
         *,
         exposure_mode: str = "proportional",
+        price_data: Optional[pd.DataFrame] = None,
+        instrument: Optional[Instrument] = None,
+        metadata: Optional[DataMetadata] = None,
     ):
+        self._provided_data = (
+            price_data.copy(deep=True) if price_data is not None else None
+        )
+        self._input_instrument = deepcopy(instrument)
+        if metadata is not None and not isinstance(metadata, DataMetadata):
+            raise TypeError("metadata must be DataMetadata")
+        self._input_metadata = deepcopy(metadata)
+        self.instrument = resolve_instrument(ticker, instrument)
+        self.metadata = (
+            deepcopy(metadata) if metadata is not None else DataMetadata()
+        )
         self.ticker = ticker
         self.start = start
         self.end = end
@@ -60,13 +81,31 @@ class Backtester:
         self._data_error: Optional[str] = None
         self._snapshot_metadata: Dict[str, Any] = {}
         self._run_history: List[Dict[str, Any]] = []
+        self.metadata = (
+            deepcopy(self._input_metadata)
+            if self._input_metadata is not None
+            else DataMetadata()
+        )
 
     def _select_data_key(self) -> Tuple[str, str, str]:
         """Select the current normalized request without downloading data."""
-        if not isinstance(self.ticker, str) or not self.ticker.strip():
+        try:
+            instrument = resolve_instrument(self.ticker, self._input_instrument)
+            if self._provided_data is None and not (
+                instrument and self.start and self.end
+            ):
+                raise ValueError(
+                    "Must provide either price_data or ticker "
+                    "with start and end dates"
+                )
+        except (ValueError, TypeError):
             self.refresh_data()
-            raise ValueError("Ticker must be a non-empty string")
-        key = (self.ticker.strip().upper(), str(self.start), str(self.end))
+            raise
+        self.instrument = instrument
+        label = (
+            instrument.symbol.strip().upper() if instrument else "provided_data"
+        )
+        key = (label, str(self.start), str(self.end))
         if self._data_key != key:
             self.refresh_data()
             self._data_key = key
@@ -80,23 +119,43 @@ class Backtester:
         if self._price_snapshot is None:
             try:
                 loader = TradingStrategy()
-                loader.load_data(ticker=ticker, start=start, end=end)
-                snapshot = loader.price_data.reset_index()[["date", "close"]]
-                snapshot = snapshot.copy(deep=True)
+                loader.load_data(
+                    price_data=self._provided_data,
+                    ticker=self.ticker,
+                    start=self.start,
+                    end=self.end,
+                    instrument=self._input_instrument,
+                    metadata=self._input_metadata,
+                )
+                self.instrument = deepcopy(loader.instrument)
+                self.metadata = deepcopy(loader.metadata)
+                snapshot = loader.price_data.reset_index().copy(deep=True)
+                supplied = self._provided_data is not None
                 csv_bytes = snapshot.to_csv(
                     index=False, lineterminator="\n", float_format="%.17g"
                 ).encode("utf-8")
+                provider_options = {} if supplied else {"auto_adjust": True}
+                identity = asdict(self.instrument) if self.instrument else None
                 self._snapshot_metadata = {
                     "ticker": ticker,
-                    "requested_start": start,
-                    "requested_end": end,
+                    "requested_start": None if self.start is None else start,
+                    "requested_end": None if self.end is None else end,
                     "actual_start": snapshot["date"].iloc[0].isoformat(),
                     "actual_end": snapshot["date"].iloc[-1].isoformat(),
                     "row_count": len(snapshot),
                     "retrieved_at": datetime.now(timezone.utc).isoformat(),
-                    "provider": "yfinance",
-                    "provider_version": yf.__version__,
-                    "provider_options": {"auto_adjust": True},
+                    "source": "provided_data" if supplied else "yfinance",
+                    "provider": None if supplied else "yfinance",
+                    "provider_version": None if supplied else yf.__version__,
+                    "provider_options": provider_options,
+                    "provider_interval": None if supplied else "1d",
+                    "provider_price_basis": None if supplied else "adjusted",
+                    "instrument": identity,
+                    "metadata": asdict(self.metadata),
+                    "columns": [
+                        {"name": name, "dtype": str(dtype)}
+                        for name, dtype in snapshot.dtypes.items()
+                    ],
                     "sha256": hashlib.sha256(csv_bytes).hexdigest(),
                 }
                 self._snapshot_bytes = csv_bytes
@@ -181,9 +240,13 @@ class Backtester:
 
                 # Load data and execute trades
                 snapshot = self._get_price_snapshot()
-                strategy.load_data(
-                    price_data=snapshot.copy(deep=True),
-                    ticker=self._data_key[0],
+                symbol = (
+                    self.instrument.symbol.strip().upper()
+                    if self.instrument
+                    else None
+                )
+                strategy._load_snapshot(
+                    snapshot, symbol, self.instrument, self.metadata
                 )
                 strategy.execute_trades()
 
@@ -249,9 +312,13 @@ class Backtester:
         if results.empty:
             return
         os.makedirs(output_dir, exist_ok=True)
+        label = self.ticker or (
+            self.instrument.symbol if self.instrument else "provided_data"
+        )
         results.to_csv(
             os.path.join(
-                output_dir, f"{self.ticker}_{strategy_name}_backtest.csv"
+                output_dir,
+                f"{label}_{strategy_name}_backtest.csv",
             ),
             index=False,
         )
