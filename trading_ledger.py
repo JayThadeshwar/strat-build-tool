@@ -15,20 +15,12 @@ import pandas as pd
 from data_models import Instrument
 from event_strategy import (
     EventConfig,
+    ExecutionPhase,
     StrategyDecision,
     TradingContext,
     TradingState,
     _finite_real,
 )
-
-
-class ExecutionPhase(Enum):
-    """Logical phase at an observation label, not an invented open timestamp."""
-
-    OPENING = "opening"
-    INTRABAR = "intrabar"
-    CLOSE = "close"
-    FINAL = "final"
 
 
 class RecordKind(Enum):
@@ -176,6 +168,29 @@ class FillLedger:
         self._journal: list[AuditRecord] = []
 
     @property
+    def context(self) -> TradingContext:
+        """Current immutable instructions, without copying journal history."""
+        return self._context
+
+    @property
+    def config(self) -> EventConfig:
+        """Frozen settings shared by engine-owned collaborators."""
+        return self._config
+
+    @property
+    def next_record_id(self) -> int:
+        """Next deterministic identity for a context created by record()."""
+        return len(self._journal) + 1
+
+    def get_record(self, record_id: int) -> AuditRecord:
+        """Look up one existing audit identity without copying the journal."""
+        if type(record_id) is not int or not 0 < record_id <= len(
+            self._journal
+        ):
+            raise ValueError("record_id must reference an existing record")
+        return self._journal[record_id - 1]
+
+    @property
     def journal(self) -> Tuple[AuditRecord, ...]:
         """Export an immutable journal on demand, never during a snapshot."""
         return tuple(self._journal)
@@ -194,6 +209,31 @@ class FillLedger:
             decision = self._journal[instruction.decision_id - 1].decision
             if decision is None or decision.target != instruction.target:
                 raise ValueError("target must match its journal decision")
+
+        for stop in (
+            context.pending_stop,
+            context.scheduled_stop,
+            context.active_stop,
+        ):
+            if stop is None:
+                continue
+            decision = self.get_record(stop.decision_id).decision
+            if decision is None or decision.stop != stop.specification:
+                raise ValueError("stop must match its journal decision")
+            if stop.stop_id > self.next_record_id:
+                raise ValueError("stop_id must reference its creation record")
+            if stop.stop_id < self.next_record_id:
+                created = self.get_record(
+                    stop.stop_id
+                ).context_after.pending_stop
+                if created is None or (
+                    created.stop_id,
+                    created.decision_id,
+                    created.specification,
+                ) != (stop.stop_id, stop.decision_id, stop.specification):
+                    raise ValueError(
+                        "stop_id must reference its creation record"
+                    )
 
     def record(
         self,

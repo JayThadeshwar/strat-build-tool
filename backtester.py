@@ -21,7 +21,9 @@ from event_strategy import (
     EventDrivenStrategy,
     ExecutionMode,
     RebalancePolicy,
+    StopActivationPolicy,
     StopConflictPolicy,
+    StopRebasePolicy,
 )
 from metric_math import resolve_annualization
 from performance import PerformanceAnalyzer
@@ -243,6 +245,8 @@ class Backtester:
         execution_mode: ExecutionMode = ExecutionMode.VECTORIZED,
         rebalance_policy: RebalancePolicy = RebalancePolicy.EVERY_BAR,
         stop_conflict_policy: StopConflictPolicy = StopConflictPolicy.STOP_FIRST,
+        stop_activation_policy: StopActivationPolicy = StopActivationPolicy.AFTER_FILL,
+        stop_rebase_policy: StopRebasePolicy = StopRebasePolicy.KEEP_PRICE,
     ) -> pd.DataFrame:
         """Run a grid, recording metric-name collisions as failed parameters.
 
@@ -260,6 +264,12 @@ class Backtester:
         for name, value, enum_class in (
             ("rebalance_policy", rebalance_policy, RebalancePolicy),
             ("stop_conflict_policy", stop_conflict_policy, StopConflictPolicy),
+            (
+                "stop_activation_policy",
+                stop_activation_policy,
+                StopActivationPolicy,
+            ),
+            ("stop_rebase_policy", stop_rebase_policy, StopRebasePolicy),
         ):
             if not isinstance(value, enum_class):
                 raise TypeError(f"{name} must be a {enum_class.__name__}")
@@ -271,6 +281,8 @@ class Backtester:
                 periods_per_year=self.config.periods_per_year,
                 rebalance_policy=rebalance_policy,
                 stop_conflict_policy=stop_conflict_policy,
+                stop_activation_policy=stop_activation_policy,
+                stop_rebase_policy=stop_rebase_policy,
             )
             if execution_mode is ExecutionMode.ON_BAR
             else None
@@ -302,6 +314,8 @@ class Backtester:
                     **asdict(event_config),
                     "rebalance_policy": rebalance_policy.value,
                     "stop_conflict_policy": stop_conflict_policy.value,
+                    "stop_activation_policy": stop_activation_policy.value,
+                    "stop_rebase_policy": stop_rebase_policy.value,
                 }
                 if execution_mode is ExecutionMode.ON_BAR
                 else asdict(self.config)

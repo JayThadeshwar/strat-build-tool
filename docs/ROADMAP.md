@@ -22,7 +22,7 @@ this table records context rather than promising delivery dates or priority.
 | [#3: Visualizer](https://github.com/JayThadeshwar/strat-build-tool/issues/3) | Plotly equity curves, benchmark comparisons, signal markers, drawdown/returns views, and exports. | Plotly is declared and per-run portfolio copies are available, but no visualizer exists. Static export requirements still need validation. |
 | [#4: Parallel processing](https://github.com/JayThadeshwar/strat-build-tool/issues/4) | Configurable workers/backends, progress feedback, reproducibility, and sequential parity. | Parameter grids currently run sequentially and reuse one price snapshot per backtester request. |
 | [#5: Walk-forward optimization](https://github.com/JayThadeshwar/strat-build-tool/issues/5) | Train/test windows, out-of-sample evaluation, period metrics, parameter stability, and plots. | Optimization currently ranks configurations on the same full dataset used for evaluation. |
-| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | Tasks 1–4 are complete, including basic per-fill fees, cash/position updates and audit records. Explicit enum routing implements the revised Task 7 goal. See the [completion record](plans/event-driven-execution.md#completion-record). Native stops, the worked strategy and robustness tools remain future work; issue #6 is not fully resolved. |
+| [#6: Event-driven execution](https://github.com/JayThadeshwar/strat-build-tool/issues/6) | Opt-in `on_bar`, runtime trading state, transaction handling, stop-losses, and a worked strategy example. | Tasks 1–4 are complete, including basic per-fill fees, cash/position updates and audit records. Explicit enum routing implements the revised Task 7 goal. See the [completion record](plans/event-driven-execution.md#completion-record). Task5A adds typed stop commands, policies and lifecycle; native execution (Task5B), the worked strategy and robustness tools remain future work. Issue #6 is not fully resolved. |
 | [#7: Goals and vision](https://github.com/JayThadeshwar/strat-build-tool/issues/7) | Pluggable data and strategies, simulation, metrics, position sizing, risk controls, and market/limit/stop orders. | Single-instrument OHLCV/custom DataFrames and descriptive models work at strategy and grid boundaries; regular non-daily metrics accept explicit annualization factors; richer orders and risk controls remain proposed. |
 
 ## Design constraints for future work
@@ -44,7 +44,13 @@ this table records context rather than promising delivery dates or priority.
   contract, records Task 4 completion and bounds later native stop work.
   OHLC observations alone cannot establish an
   intrabar path. The delivered internal no-op hooks do not implement native
-  stop fills.
+  stop fills. The [native-stop plan](plans/native-stops.md) records agreed
+  lifecycle and execution decisions for Task5A/5B. The
+  [worked-strategy plan](plans/mean-reversion-stop-strategy.md) follows them.
+  Their [sequential Ralph queue](tasks/native-stops-queue.json) is explicitly
+  approved. Task5A types/lifecycle are implemented locally with native commands
+  explicitly rejected at the engine boundary; controller verification/publication
+  remains required. Task5B execution and Task6 remain pending.
 - **Retain underlying results for visualization.** Chart integration needs
   the available per-run portfolios without breaking the summary-table return.
   Verify export dependencies rather than assuming Plotly alone supplies all

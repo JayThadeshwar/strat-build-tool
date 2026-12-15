@@ -115,12 +115,20 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   Nested mutable features, file adapters, calendars, resampling, multiasset
   execution, and generic dtype-restoring CSV readers remain outside this API.
 - ON_BAR now dispatches completed-bar targets to the next open, with fee-aware
-  sizing, immutable state/journals and per-run portfolios. Native stops, take
-  profit, trailing, intrabar path inference and sensitivity assessment remain
-  future work; the internal no-op hooks are tested with fake exits only. There
+  sizing, immutable state/journals and per-run portfolios. Typed stop commands,
+  activation/rebase policies and a ledger-backed immutable lifecycle now exist.
+  Native triggering/fills remain Task5B: the engine explicitly rejects all stop
+  commands with linked audit evidence, including cancellation. The internal
+  no-op hooks are still tested with fake exits. Take profit, trailing, intrabar
+  path inference and sensitivity assessment remain future work. There
   is no margin, borrowing, slippage, liquidity, partial fill, multiasset or FX
   model. End holdings stay marked, not liquidated. External features may still
   contain future information; callbacks are not an execution sandbox.
+- [BUG-0022](bugs/BUG-0022-stop-replacement-close-roundoff.md) records a Task5A
+  self-review defect: a rounded reconstructed close could reject valid replacement
+  equality. The local lifecycle fix uses the exact observed close; its regression
+  passes. Status remains in-progress until controller verification/publication
+  supplies an immutable fix reference.
 - Event input adds finite positive open/close and unique increasing normalized
   timestamps. High/low/volume remain optional; the shared 200-row minimum is
   unchanged. No automatic calendar/frequency inference is provided.

@@ -19,7 +19,9 @@ from event_strategy import (
     ExecutionMode,
     ExposureTarget,
     RebalancePolicy,
+    StopActivationPolicy,
     StopConflictPolicy,
+    StopRebasePolicy,
     StrategyDecision,
 )
 from strategies.ema_strategy import EMAStrategy
@@ -355,3 +357,77 @@ def test_snapshot_records_selected_modes_as_strings(
     assert recovered.attrs["succeeded"] == 1
     assert recovered.attrs["failures"] == runner.last_failures == []
     assert event.attrs["failed"] == 1
+
+
+@pytest.mark.parametrize(
+    "field", ["stop_activation_policy", "stop_rebase_policy"]
+)
+@pytest.mark.parametrize(
+    "value", ["after_fill", "keep_price", None, True, RebalancePolicy.EVERY_BAR]
+)
+def test_native_policy_options_require_enums(
+    field: str, value: object, runner: Backtester
+) -> None:
+    """Reject invalid policies even before grid construction or data loading."""
+    with pytest.raises(TypeError, match=field):
+        EventConfig(**{field: value})
+    with pytest.raises(TypeError, match=field):
+        runner.run_backtest(HoldStrategy, [], **{field: value})
+
+
+def test_native_policy_defaults_and_serializable_snapshot_isolation(
+    tmp_path: Path,
+) -> None:
+    """Each grid keeps policy values and exact snapshot bytes independently."""
+    config = EventConfig()
+    assert config.stop_activation_policy is StopActivationPolicy.AFTER_FILL
+    assert config.stop_rebase_policy is StopRebasePolicy.KEEP_PRICE
+    prices = pd.DataFrame(
+        {
+            "date": pd.date_range("2026-01-01", periods=200),
+            "open": 100.0,
+            "high": 100.0,
+            "low": 100.0,
+            "close": 100.0,
+        }
+    )
+    runner = Backtester(price_data=prices)
+    first = runner.run_backtest(
+        HoldStrategy,
+        [{}, {}],
+        execution_mode=ExecutionMode.ON_BAR,
+        stop_activation_policy=StopActivationPolicy.NEXT_BAR,
+        stop_rebase_policy=StopRebasePolicy.RECALCULATE_ON_ADDITION,
+    )
+    assert first.attrs["succeeded"] == 2
+    portfolios = runner.run_portfolios
+    journals = runner.run_journals
+    for portfolio, journal in zip(portfolios, journals):
+        assert portfolio.attrs["stop_activation_policy"] == "next_bar"
+        assert (
+            portfolio.attrs["stop_rebase_policy"] == "recalculate_on_addition"
+        )
+        assert (
+            journal[0].config.stop_activation_policy
+            is StopActivationPolicy.NEXT_BAR
+        )
+    exported = runner.save_data_snapshot(str(tmp_path))
+    saved_bytes = Path(exported["data_path"]).read_bytes()
+    second = runner.run_backtest(
+        HoldStrategy, [{}], execution_mode=ExecutionMode.ON_BAR
+    )
+    assert second.attrs["succeeded"] == 1
+    exported = runner.save_data_snapshot(str(tmp_path))
+    assert Path(exported["data_path"]).read_bytes() == saved_bytes
+    metadata = json.loads(
+        Path(exported["metadata_path"]).read_text(encoding="utf-8")
+    )
+    assert [
+        r["execution_settings"]["stop_activation_policy"]
+        for r in metadata["runs"]
+    ] == ["next_bar", "after_fill"]
+    assert [
+        r["execution_settings"]["stop_rebase_policy"] for r in metadata["runs"]
+    ] == ["recalculate_on_addition", "keep_price"]
+    assert portfolios[0].attrs["stop_activation_policy"] == "next_bar"
+    assert first.attrs["data_sha256"] == second.attrs["data_sha256"]

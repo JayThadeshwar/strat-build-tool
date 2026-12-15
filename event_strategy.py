@@ -36,8 +36,8 @@ class RebalancePolicy(Enum):
 class StopConflictPolicy(Enum):
     """Opening protection/target ordering, never based on future intrabar data.
 
-    These selections order internal protection hooks; native stops are not yet
-    supported and StrategyDecision deliberately has no stop payload.
+    These selections order internal protection hooks. Native execution remains
+    unavailable until the lifecycle is integrated with the event loop.
     """
 
     STOP_FIRST = "stop_first"
@@ -88,19 +88,163 @@ class CashTarget:
         object.__setattr__(self, "amount", _finite_real(self.amount, "amount"))
 
 
+class StopActivationPolicy(Enum):
+    """When an attached new-entry stop first becomes eligible."""
+
+    AFTER_FILL = "after_fill"
+    NEXT_BAR = "next_bar"
+
+
+class StopRebasePolicy(Enum):
+    """Whether same-side additions reprice entry-relative protection."""
+
+    KEEP_PRICE = "keep_price"
+    RECALCULATE_ON_ADDITION = "recalculate_on_addition"
+
+
+class ExecutionPhase(Enum):
+    """Logical phase at an observation label, not an invented open timestamp."""
+
+    OPENING = "opening"
+    INTRABAR = "intrabar"
+    CLOSE = "close"
+    FINAL = "final"
+
+
+class StopStatus(Enum):
+    """Submitted commands and resolved inactive/active protection."""
+
+    SUBMITTED = "submitted"
+    SCHEDULED = "scheduled"
+    ACTIVE = "active"
+
+
 @dataclass(frozen=True)
-class StrategyDecision:
-    """An immutable total-position target instruction for the next opening.
+class AbsoluteStop:
+    """A fixed positive account-currency price, independent of entry basis."""
 
-    A callback's None return retains the active instruction; a zero target
-    requests flat. Repeating a target is still an explicit decision.
-    """
-
-    target: Union[ExposureTarget, CashTarget]
+    price: float
 
     def __post_init__(self) -> None:
-        if not isinstance(self.target, (ExposureTarget, CashTarget)):
+        price = _finite_real(self.price, "price")
+        if price <= 0:
+            raise ValueError("stop price must be positive")
+        object.__setattr__(self, "price", price)
+
+
+@dataclass(frozen=True)
+class EntryRelativeStop:
+    """Fractional distance from actual average entry; 0.05 means five percent."""
+
+    distance: float
+
+    def __post_init__(self) -> None:
+        distance = _finite_real(self.distance, "distance")
+        if not 0 < distance < 1:
+            raise ValueError(
+                "stop distance must be strictly between zero and one"
+            )
+        object.__setattr__(self, "distance", distance)
+
+
+@dataclass(frozen=True)
+class CancelStop:
+    """Explicit cancellation; omission/None instead retains protection."""
+
+
+@dataclass(frozen=True)
+class StrategyDecision:
+    """Next-open target, stop command, or both; None retains instructions.
+
+    A stop-only decision never resubmits the active target. A zero target closes
+    holdings and cancels protection. New protection plus a zero target conflicts.
+    """
+
+    target: Optional[Union[ExposureTarget, CashTarget]] = None
+    stop: Optional[Union[AbsoluteStop, EntryRelativeStop, CancelStop]] = None
+
+    def __post_init__(self) -> None:
+        if self.target is not None and not isinstance(
+            self.target, (ExposureTarget, CashTarget)
+        ):
             raise TypeError("target must be ExposureTarget or CashTarget")
+        if self.stop is not None and not isinstance(
+            self.stop, (AbsoluteStop, EntryRelativeStop, CancelStop)
+        ):
+            raise TypeError(
+                "stop must be AbsoluteStop, EntryRelativeStop or CancelStop"
+            )
+        if self.target is None and self.stop is None:
+            raise TypeError("a target or stop command is required")
+        if self.target is not None and isinstance(
+            self.stop, (AbsoluteStop, EntryRelativeStop)
+        ):
+            value = (
+                self.target.amount
+                if isinstance(self.target, CashTarget)
+                else self.target.fraction
+            )
+            if value == 0:
+                raise ValueError("zero target cannot carry new protection")
+
+
+@dataclass(frozen=True)
+class StopSnapshot:
+    """Immutable net-position protection; no accounting is duplicated here.
+
+    stop_id is the creation record ID, decision_id the originating decision.
+    Submitted commands may have no price yet; scheduled/active stops always do.
+    activation_after labels the entry bar for NEXT_BAR scheduling, not a guessed
+    future session. activation_phase locates activation within the eventual bar.
+    """
+
+    stop_id: int
+    decision_id: int
+    specification: Union[AbsoluteStop, EntryRelativeStop, CancelStop]
+    price: Optional[float]
+    side: int
+    status: StopStatus
+    submitted_at: pd.Timestamp
+    activation_phase: ExecutionPhase = ExecutionPhase.OPENING
+    activation_after: Optional[pd.Timestamp] = None
+
+    def __post_init__(self) -> None:
+        for name in ("stop_id", "decision_id"):
+            if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(
+            self.specification, (AbsoluteStop, EntryRelativeStop, CancelStop)
+        ):
+            raise TypeError("specification must be a typed stop command")
+        if type(self.side) is not int or self.side not in (-1, 0, 1):
+            raise ValueError("side must be -1, 0 or 1")
+        if not isinstance(self.status, StopStatus):
+            raise TypeError("status must be StopStatus")
+        if not isinstance(self.activation_phase, ExecutionPhase):
+            raise TypeError("activation_phase must be ExecutionPhase")
+        timestamps = [self.submitted_at]
+        if self.activation_after is not None:
+            timestamps.append(self.activation_after)
+        for timestamp in timestamps:
+            if not isinstance(timestamp, pd.Timestamp) or pd.isna(timestamp):
+                raise ValueError(
+                    "stop timestamps must be nonmissing pandas Timestamps"
+                )
+        if self.price is not None:
+            object.__setattr__(self, "price", AbsoluteStop(self.price).price)
+        if self.status is not StopStatus.SUBMITTED and (
+            self.price is None
+            or self.side == 0
+            or isinstance(self.specification, CancelStop)
+        ):
+            raise ValueError(
+                "resolved protection requires price, side and stop specification"
+            )
+        if (
+            self.status is StopStatus.SCHEDULED
+            and self.activation_after is None
+        ):
+            raise ValueError("scheduled protection requires activation_after")
 
 
 @dataclass(frozen=True)
@@ -109,7 +253,7 @@ class EventConfig:
 
     Common capital, fee (basis points), annual rate, and observation-frequency
     rules reuse TradingConfig. Policies select target eligibility and opening
-    protection ordering; they do not enable native stop submission.
+    protection ordering/activation/rebase; native execution is still deferred.
     """
 
     initial_capital: float = 100000.0
@@ -118,6 +262,10 @@ class EventConfig:
     periods_per_year: Optional[float] = None
     rebalance_policy: RebalancePolicy = RebalancePolicy.EVERY_BAR
     stop_conflict_policy: StopConflictPolicy = StopConflictPolicy.STOP_FIRST
+    stop_activation_policy: StopActivationPolicy = (
+        StopActivationPolicy.AFTER_FILL
+    )
+    stop_rebase_policy: StopRebasePolicy = StopRebasePolicy.KEEP_PRICE
 
     def __post_init__(self) -> None:
         for name in (
@@ -141,6 +289,8 @@ class EventConfig:
         for name, enum_class in (
             ("rebalance_policy", RebalancePolicy),
             ("stop_conflict_policy", StopConflictPolicy),
+            ("stop_activation_policy", StopActivationPolicy),
+            ("stop_rebase_policy", StopRebasePolicy),
         ):
             if not isinstance(getattr(self, name), enum_class):
                 raise TypeError(f"{name} must be a {enum_class.__name__}")
@@ -161,15 +311,19 @@ class TargetInstruction:
 
 @dataclass(frozen=True)
 class TradingContext:
-    """Immutable instruction context, without history or native stop payloads.
+    """Immutable targets and submitted/scheduled/active stop snapshots.
 
-    Protection IDs describe engine-owned protection context only; they neither
-    submit stops nor specify triggers. The event loop owns context transitions.
+    The original opaque protection_ids remain for existing callers. Appended
+    stop fields default to None; mutable lifecycle/journal owners stay private
+    to the engine. A stop protects the whole current net position.
     """
 
     active_target: Optional[TargetInstruction] = None
     pending_target: Optional[TargetInstruction] = None
     protection_ids: Tuple[str, ...] = ()
+    pending_stop: Optional[StopSnapshot] = None
+    scheduled_stop: Optional[StopSnapshot] = None
+    active_stop: Optional[StopSnapshot] = None
 
     def __post_init__(self) -> None:
         for instruction in (self.active_target, self.pending_target):
@@ -177,6 +331,20 @@ class TradingContext:
                 instruction, TargetInstruction
             ):
                 raise TypeError("target context must be TargetInstruction")
+        for name, status in (
+            ("pending_stop", StopStatus.SUBMITTED),
+            ("scheduled_stop", StopStatus.SCHEDULED),
+            ("active_stop", StopStatus.ACTIVE),
+        ):
+            stop = getattr(self, name)
+            if stop is not None and (
+                not isinstance(stop, StopSnapshot) or stop.status is not status
+            ):
+                raise TypeError(f"{name} must be a {status.value} StopSnapshot")
+        if self.active_stop is not None and self.scheduled_stop is not None:
+            raise ValueError(
+                "only one resolved stop may protect a net position"
+            )
         if isinstance(self.protection_ids, str):
             raise TypeError("protection_ids must be a sequence of strings")
         identifiers = tuple(self.protection_ids)
@@ -191,7 +359,7 @@ class TradingState:
 
     Quantity, marked_value and actual_exposure are signed. Price P&L is gross;
     fees are cumulative account-currency costs, already debited from cash.
-    Context holds active/pending instructions and opaque protection IDs.
+    Context holds active/pending targets and immutable protection snapshots.
     The engine constructs snapshots; policies do not execute actions here.
     """
 
@@ -268,6 +436,7 @@ class EventDrivenStrategy(ABC):
                 separate engine-owned journal is not copied into callbacks.
 
         Returns:
-            A total-position instruction, or None to retain the active target.
+            A target and/or typed stop instruction, or None to retain both.
+            Native stop commands currently fail explicitly at the engine boundary.
             External feature causality remains the strategy author's duty.
         """

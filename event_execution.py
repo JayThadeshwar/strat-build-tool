@@ -265,6 +265,10 @@ class EventEngine:
             ),
             decision=decision,
         )
+        if decision.stop is not None:
+            raise NotImplementedError(
+                "native stop execution is unavailable until Task5B"
+            )
         self._record(
             state,
             ExecutionPhase.CLOSE,
@@ -360,13 +364,20 @@ class EventEngine:
                     records[-1].context_after if records else TradingContext()
                 )
                 instruction = context.pending_target or context.active_target
+                parent_id = instruction.decision_id if instruction else None
+                if (
+                    records
+                    and records[-1].kind is RecordKind.DECISION
+                    and records[-1].location.timestamp == timestamp
+                ):
+                    parent_id = records[-1].record_id
                 self._ledger.record(
                     RecordKind.REJECTION,
                     AuditLocation(
                         timestamp,
                         phase,
                         str(error) or type(error).__name__,
-                        instruction.decision_id if instruction else None,
+                        parent_id,
                     ),
                 )
                 raise
@@ -384,6 +395,8 @@ class EventEngine:
             execution_mode="on_bar",
             rebalance_policy=self._config.rebalance_policy.value,
             stop_conflict_policy=self._config.stop_conflict_policy.value,
+            stop_activation_policy=self._config.stop_activation_policy.value,
+            stop_rebase_policy=self._config.stop_rebase_policy.value,
             analysis_settings=settings,
         )
         validate_portfolio(portfolio, self._config.initial_capital)

@@ -1,6 +1,6 @@
 # Architecture and current contracts
 
-This document describes the checked-in implementation. Native stops, richer
+This document describes the checked-in implementation. Native stop execution, richer
 risk controls, visualization, and walk-forward optimization are in
 the [roadmap](ROADMAP.md). Numerical and API limitations are tracked in
 [known issues](KNOWN_ISSUES.md).
@@ -20,6 +20,7 @@ accounting flow below.
 | `data_models.py` | Frozen Instrument, DataMetadata, and OHLCVBar dataclasses. |
 | `event_strategy.py` | Independent event callback contract, immutable state/context/targets/decisions/configuration, and execution/policy enums. |
 | `trading_ledger.py` | Engine-owned fractional net-position accounting and immutable ordered audit records. |
+| `stop_lifecycle.py` | Submitted/scheduled/active net-position protection transitions and audit; native execution integration is deferred. |
 | `event_execution.py` | Next-open event scheduling, fee-aware target sizing and internal protection hooks. |
 | `strategies/ma_strategy.py` | SMA-based target exposure. |
 | `strategies/ema_strategy.py` | EMA-based target exposure. |
@@ -249,7 +250,8 @@ containers, complex values, NaN, and infinity; accepted real scalars are stored
 as finite floats. Exposure fractions must be within [-1, 1]. Cash amounts are
 account-currency notionals whose affordability is deferred to execution.
 Negative means short and zero requests flat. `StrategyDecision(target)` accepts
-only one of these typed targets; its fields and nested target fields are frozen.
+one of these typed targets as before; an optional typed stop command also
+supports stop-only or combined decisions. All nested values remain frozen.
 Legacy `stake` and `exposure_mode` do not reinterpret or multiply target units.
 
 `EventConfig` contains `initial_capital=100000.0`, `transaction_cost_bps=0.1`,
@@ -262,16 +264,19 @@ Its policy fields require enum instances, not strings:
 | --- | --- | --- |
 | `rebalance_policy` | `RebalancePolicy.EVERY_BAR`: maintain an active target at each eligible opening. | `ON_DECISION`: rebalance only after an explicit decision, including a repeated target. |
 | `stop_conflict_policy` | `StopConflictPolicy.STOP_FIRST`: resolve opening protection before target instructions. | `TARGET_FIRST`: apply the opening target before evaluating protection on resulting holdings. |
+| `stop_activation_policy` | `StopActivationPolicy.AFTER_FILL`: activate attached new-entry protection after its actual fill. | `NEXT_BAR`: resolve after fill but activate only at the following available open. |
+| `stop_rebase_policy` | `StopRebasePolicy.KEEP_PRICE`: retain a resolved relative price. | `RECALCULATE_ON_ADDITION`: reprice relative stops from weighted-average entry after actual same-side additions. |
 
 Before the first target the account stays flat; callback `None` retains an
 instruction. Completed-bar decisions execute at the next opening. Opening
-conflict policy never uses future intrabar prices. There is no public stop
-payload or native stop implementation. External feature causality remains the
-strategy author's responsibility.
+conflict policy never uses future intrabar prices. Stop payloads and lifecycle
+exist, but native commands explicitly fail at the execution boundary until
+Task 5B. External feature causality remains the strategy author's responsibility.
 
 `Backtester.run_backtest(..., execution_mode=ExecutionMode.VECTORIZED)` defaults
-to unchanged vectorized execution. `execution_mode`, `rebalance_policy` and
-`stop_conflict_policy` require enums, including for empty grids. ON_BAR requires
+to unchanged vectorized execution. `execution_mode` and all four event policy
+options require enums, including for empty grids. They are keyword-only;
+ON_BAR requires
 `EventDrivenStrategy`; VECTORIZED requires `TradingStrategy`. A wrong route
 records a per-configuration TypeError before constructing/loading the strategy;
 there is no automatic detection or fallback. Empty grids attempt no runs.
@@ -290,8 +295,10 @@ equity, signed fractional quantity, signed marked value and actual exposure,
 average entry (None when flat), gross realized/unrealized price P&L, cumulative
 fees, both policy enums, and frozen `TradingContext`. The context holds optional
 active/pending `TargetInstruction(decision_id, target)` values and a tuple of
-opaque protection IDs. Those IDs describe internal context, not stop submission
-or trigger support. A caller-owned sequence of IDs is copied to a tuple.
+opaque protection IDs. The original fields retain their positional order and
+semantics; a caller-owned sequence of IDs is copied to a tuple. Appended
+`pending_stop`, `scheduled_stop` and `active_stop` default to None and contain
+frozen `StopSnapshot` values, never the mutable lifecycle owner.
 Snapshots contain neither completed-trades lists nor accumulated bar/journal
 history; constructing one takes constant space with respect to run length.
 
@@ -321,7 +328,10 @@ Each journal record has a deterministic one-based `record_id`, kind,
 `AuditLocation`, before/after `AccountBalance`, before/after instruction context,
 and immutable `EventConfig` (including fee and policy settings). Fill records
 add signed quantity, price, fee, portion label, and shared `fill_id`. Decision
-records retain the typed target. Parent IDs must reference existing local records.
+records retain the typed target/stop command. Parent IDs must reference
+existing local records. Stop context validates originating decisions and creation
+IDs. `ExecutionPhase` is defined with the immutable strategy contracts and remains
+importable from `trading_ledger` for existing callers.
 The timestamp remains the original bar label, including timezone/nanoseconds;
 `ExecutionPhase` distinguishes OPENING, INTRABAR, CLOSE and FINAL without
 inventing an exchange-open time. Independent identical ledgers emit equal
@@ -350,6 +360,59 @@ margin, interest, slippage or automatic liquidation. ON_BAR uses this ledger;
 existing vectorized accounting, metrics and frequency contracts remain
 unchanged. `exposure.allocate_portfolio` models returns and is intentionally
 not used for cash/quantity fills.
+
+### Stop lifecycle (Task 5A)
+
+`AbsoluteStop(price)` requires a finite positive price. `EntryRelativeStop(distance)`
+requires a nonboolean finite fraction strictly between zero and one. `CancelStop()`
+is distinct from an omitted stop command, which keeps protection. Empty decisions
+and zero targets with new protection reject. Stop-only decisions never change
+target context. Callback None continues to retain instructions.
+
+`stop_lifecycle.StopLifecycle` is an engine-owned collaborator, independently
+unit-tested but not yet wired into native execution. It uses `FillLedger.context`,
+`config`, `next_record_id` and `get_record()` to avoid copying history or owning
+another account/journal. Its protocol is:
+
+1. `submit(state, decision_id, close_price=...)` consumes a recorded close decision, validates
+   flat/replacement intent and queues a frozen submitted snapshot. Existing
+   protection stays effective. A flat stop-only action requires a pending entry.
+   Validation compares against the exact observed close, never a price rebuilt
+   from rounded marked value divided by quantity (see [BUG-0022](bugs/BUG-0022-stop-replacement-close-roundoff.md)).
+2. `at_open(state)` applies eligible replacements/cancellations atomically and
+   activates stops scheduled after an earlier entry bar. Replacements on existing
+   holdings have no additional NEXT_BAR delay and are not revalidated against gaps.
+3. `validate_entry(state, quantity, price)` is a pre-fill guard for immediate
+   absolute new-side protection. Already-triggered entries reject with audit
+   evidence before the execution owner commits a fill or fee.
+4. `after_fill(records)` consumes all portions returned by one committed fill.
+   New relative stops resolve from actual average entry. NEXT_BAR keeps them
+   scheduled until a later available opening; AFTER_FILL activates immediately.
+   Same-side additions rebase relative stops only when selected. Partial reductions
+   retain price; closes/reversals invalidate old-side submitted/resolved protection.
+   Explicit reversal attachments resolve independently on the new side.
+
+Each stop protects the entire current net position; quantities and fees live only
+in the ledger. For example, 10 units at 100 plus 10 at 120 average 110: a 5% relative
+stop stays 95 under KEEP_PRICE or becomes 104.5 under RECALCULATE_ON_ADDITION.
+Absolute 95 stays 95 under both. A relative replacement uses current average entry.
+
+`StopSnapshot` holds deterministic creation/decision IDs, typed specification,
+resolved price (possibly None while submitted), side, status, submission label,
+activation phase and optional entry-bar activation boundary. Context has at most
+one resolved stop, plus one pending command. Old snapshots never change. The
+existing journal records creation, scheduling, activation, replacement, rebase,
+cancellation (including absent protection) and rejection via kinds/reasons and
+before/after context. Decision links identify instructions; rebase/invalidation
+links identify actual fill records. No global IDs or duplicate balance history
+are added to snapshots.
+
+`EventEngine` currently records a decision then rejects any native stop command,
+including CancelStop, with a linked CLOSE rejection. No target from a combined
+instruction is queued or filled. Native triggers, stop-exit fills, required OHLC
+checks and final pending-stop execution reporting belong to Task 5B. Existing
+no-op/fake protection hooks and target-only runs keep their previous behavior.
+The [canonical plan](plans/native-stops.md) defines the remaining execution rules.
 
 ### Event loop and owned results
 
@@ -407,7 +470,8 @@ audited. Intrabar exits never erase preceding opening fills.
 
 Event portfolios contain `portfolio_value`, `strategy_returns`, `position`
 (actual signed close exposure), `quantity`, `cash` and cumulative `fees`.
-Attrs identify `execution_mode="on_bar"`, both policies, and analysis settings.
+Attrs identify `execution_mode="on_bar"`, all four policy values as strings,
+and analysis settings.
 No legacy unit-return columns are invented. Returns come from successive marked
 equity, and `metric_math.validate_portfolio` reconciles the result. Required
 metrics use the existing analyzer; fees are never charged again in analysis.
