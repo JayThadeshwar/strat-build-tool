@@ -236,9 +236,10 @@ changes. The workflow defines a review exception for small, low-risk changes.
 Poetry installs Black 26.12.0 and Pylint 4.2.0 on the development interpreter.
 The command also checks the Poetry lock and Git whitespace. The
 [CI workflow](.github/workflows/quality.yml) invokes this unchanged shared gate
-on pushes and pull requests using Python 3.11 on Ubuntu, and retains its JSON
-evidence even on check failure. Tests use offline synthetic data; installation
-still requires package downloads. Remote CI results have not yet been observed.
+on pull requests, pushes to `main`, and manual dispatch using Python 3.11 on
+Ubuntu, and retains its JSON evidence even on check failure. Tests use offline
+synthetic data; installation still requires package downloads. Remote CI results
+have not yet been observed.
 The [workflow](docs/WORKFLOW.md#validation) documents JSON-evidence options and
 the separate review requirement.
 
