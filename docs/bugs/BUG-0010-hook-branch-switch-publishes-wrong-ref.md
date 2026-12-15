@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0010 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -81,17 +81,20 @@ for explicit recovery; do not switch branches or force-push to conceal the hook.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The two cases named above, with independent actual Git refs.
 - Checks performed: Modeled review evidence followed by the failing real-Git
   cases recorded above. After fixes, `poetry run pytest
   tests/test_ralph_recovery.py tests/test_ralph_integration.py
   tests/test_ralph_state.py -q` produced **22 passed in 12.99s**. Targeted Ruff
-  and `git diff --check` passed; full final gates remain pending.
+  and `git diff --check` passed;
+  final verification passed; see the record below.
 - Remaining limitations: Git hooks are arbitrary local code; these guards are
   workflow integrity checks, not a hostile-code security boundary.
-- Availability: Uncommitted `feat-ralph-task-runner`; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -99,3 +102,5 @@ for explicit recovery; do not switch branches or force-push to conceal the hook.
   from publication verification; real-Git regression and fix started.
 - 2026-12-15: Added branch/OID checks around publication and verified the
   failing-then-passing hook and remote-ref cases.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

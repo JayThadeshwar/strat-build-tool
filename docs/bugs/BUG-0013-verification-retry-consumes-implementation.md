@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0013 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -74,17 +74,20 @@ invalidate the pending evidence.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression test: The three parameterized cases named above.
 - Checks performed: Focused command produced **3 failed** before the fix.
   Afterward, `poetry run pytest tests/test_ralph_verification.py
   tests/test_ralph_policy.py tests/test_ralph_integration.py -q` produced
   **18 passed**. Each new case asserts exactly one implementation call and
-  preserved normal count 5/style count 0 or 1. Final gates pending.
+  preserved normal count 5/style count 0 or 1.
+  Final verification passed; see the record below.
 - Remaining limitations: Live tool recovery is separate from deterministic
   phase-state verification.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -92,3 +95,5 @@ invalidate the pending evidence.
   budget; durable pending-phase recovery and regressions started.
 - 2026-12-15: Persisted verification phases/candidates; all three new recovery
   regressions passed without extra implementation reservations.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

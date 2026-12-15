@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0004 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -103,8 +103,7 @@ publication gate remains required.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: `tests/test_ralph_blockers.py`, including
   `test_distinct_pytest_failures_do_not_exhaust_repeated_blocker_limit`,
   `test_pytest_timing_and_other_new_failure_preserve_existing_identity`,
@@ -113,12 +112,14 @@ publication gate remains required.
   `test_any_consecutive_issue_stops_even_with_new_companion_failure`.
 - Checks performed: Exact focused command above changed from **3 failed,
   1 passed** to **5 passed**. The combined state, policy, and blocker suites
-  produced **17 passed**. Full workflow checks and independent review remain
-  pending.
+  produced **17 passed**.
+  Final verification passed; see the record below.
 - Remaining limitations: Diagnostic and model-provided IDs cannot establish
   semantic identity perfectly; malformed evidence still blocks completion.
-- Availability: Development branch `feat-ralph-task-runner`; no push, merge,
-  release, or hosted-run impact claimed for this reproduction.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -127,3 +128,5 @@ publication gate remains required.
 - 2026-12-15: Implemented diagnostic identities and consecutive-set matching;
   recorded failing/passing focused tests. Status remains in-progress pending
   final gates and an immutable fix reference.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

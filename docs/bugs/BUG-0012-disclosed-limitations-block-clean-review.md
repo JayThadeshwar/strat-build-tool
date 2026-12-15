@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0012 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -83,8 +83,7 @@ rejection.
 
 ## Resolution and verification
 
-- Fix reference: Prompt corrected in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression evidence: Actual rejecting assessment above, followed by a live
   replay of that historical clean review with the corrected assessor. The replay
   returned `approved=true`, `findings=[]`, and `blocker_ids=[]`, recorded at
@@ -92,10 +91,14 @@ rejection.
   classification of the old review; it is **not approval of the current code**.
 - Checks performed: Inspected the actual clean review, rejecting JSON, approved
   scope, and assessment prompt. No test assertions were weakened or findings
-  waived. Final gates remain pending.
+  waived.
+  Final verification passed; see the record below.
 - Remaining limitations: Review classification remains model-dependent; this
   correction does not claim semantic proof or automatic uncatchable-kill cleanup.
-- Availability: Uncommitted `feat-ralph-task-runner`; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -105,3 +108,5 @@ rejection.
 - 2026-12-15: Live replay of the historical clean review passed with empty
   findings/IDs under the corrected rule. Current-code final review remains a
   separate gate.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

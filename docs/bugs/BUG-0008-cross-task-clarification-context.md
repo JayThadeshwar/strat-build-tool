@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0008 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -87,16 +87,18 @@ silently become global authorization.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression test: The named context-isolation test passes.
 - Checks performed: Original-source inspection; reconstructed unfiltered
   function failed the same assertion after the fix; current filtered function
-  passed. Final workflow checks and review remain pending.
+  passed.
+  Final verification passed; see the record below.
 - Remaining limitations: This validates prompt construction, not model behavior
   or a hostile-code security boundary. No live cross-task leak was executed.
-- Availability: Uncommitted branch `feat-ralph-task-runner`; no merge/release
-  claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -104,3 +106,5 @@ silently become global authorization.
   and filtering. Current isolation test passed.
 - 2026-12-15: Reconstructed only the removed filter after the fix, observed the
   same isolation assertion fail, and restored the passing current function.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

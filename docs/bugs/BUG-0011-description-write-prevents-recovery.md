@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0011 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -83,18 +83,20 @@ or implementation attempt before finishing the report.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The two parameterized cases named above.
 - Checks performed: The initial write-failure probe and red suite result above.
   After fixes, `poetry run pytest tests/test_ralph_recovery.py
   tests/test_ralph_integration.py tests/test_ralph_state.py -q` produced
   **22 passed in 12.99s**, preserving exactly one commit, push, and implementation
   attempt through each report retry. Targeted Ruff and whitespace checks passed;
-  full final gates remain pending.
+  Final verification passed; see the record below.
 - Remaining limitations: A completed branch push remains a remote side effect
   when local report persistence fails; status must report that partial outcome.
-- Availability: Uncommitted `feat-ralph-task-runner`; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -102,3 +104,5 @@ or implementation attempt before finishing the report.
   creation; retryable handoff persistence and regression work started.
 - 2026-12-15: Added atomic report writes before terminal status and verified
   write/replace failure recovery without duplicate publication or attempts.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

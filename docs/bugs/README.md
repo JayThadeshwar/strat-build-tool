@@ -12,22 +12,22 @@ follow-up work. Feature proposals belong in the [roadmap](../ROADMAP.md).
 | --- | --- | --- | --- | --- | --- |
 | BUG-0001 | [Unsigned signals inflate exit costs](BUG-0001-unsigned-signal-costs.md) | high | resolved | Execution | 2026-12-15 |
 | BUG-0002 | [Strategy parameters overwrite calculated metrics](BUG-0002-parameter-metric-collision.md) | high | resolved | Grid results | 2026-12-15 |
-| BUG-0003 | [Commit hooks publish unreviewed task changes](BUG-0003-unreviewed-commit-hook-publication.md) | high | in-progress | Ralph publication | 2026-12-15 |
-| BUG-0004 | [Distinct failures prematurely stop the queue](BUG-0004-distinct-failures-stop-task-queue.md) | moderate | in-progress | Ralph blocker tracking | 2026-12-15 |
-| BUG-0005 | [Stale commit survives revalidation](BUG-0005-stale-commit-after-revalidation.md) | high | in-progress | Ralph publication recovery | 2026-12-15 |
-| BUG-0006 | [Interrupted style repair loses remaining attempts](BUG-0006-interrupted-style-attempt-eligibility.md) | moderate | in-progress | Ralph attempt recovery | 2026-12-15 |
-| BUG-0007 | [Formal review prose is parsed as schema JSON](BUG-0007-review-prose-schema-assumption.md) | high | in-progress | Ralph Codex adapter | 2026-12-15 |
-| BUG-0008 | [Earlier task clarifications enter fresh prompts](BUG-0008-cross-task-clarification-context.md) | moderate | in-progress | Ralph task context | 2026-12-15 |
-| BUG-0009 | [Controller termination leaves a worker alive](BUG-0009-controller-termination-leaves-worker.md) | high | in-progress | Ralph interruption | 2026-12-15 |
-| BUG-0010 | [Commit hook switches the published branch](BUG-0010-hook-branch-switch-publishes-wrong-ref.md) | high | in-progress | Ralph publication refs | 2026-12-15 |
-| BUG-0011 | [PR-description write failure blocks recovery](BUG-0011-description-write-prevents-recovery.md) | moderate | in-progress | Ralph handoff persistence | 2026-12-15 |
-| BUG-0012 | [Disclosed limitations block a clean review](BUG-0012-disclosed-limitations-block-clean-review.md) | moderate | in-progress | Ralph review assessment | 2026-12-15 |
-| BUG-0013 | [Verification retry spends implementation budget](BUG-0013-verification-retry-consumes-implementation.md) | moderate | in-progress | Ralph phase recovery | 2026-12-15 |
-| BUG-0014 | [Review findings omit blocker identities](BUG-0014-incomplete-review-blocker-mapping.md) | moderate | in-progress | Ralph response validation | 2026-12-15 |
-| BUG-0015 | [Quality infrastructure failures authorize repair](BUG-0015-quality-infrastructure-authorizes-repair.md) | moderate | in-progress | Ralph failure classification | 2026-12-15 |
-| BUG-0016 | [Source failures stop as infrastructure errors](BUG-0016-source-failures-stop-as-infrastructure.md) | moderate | in-progress | Ralph failure classification | 2026-12-15 |
-| BUG-0017 | [Final review omits current-task clarifications](BUG-0017-final-review-omits-task-clarifications.md) | moderate | in-progress | Ralph review context | 2026-12-15 |
-| BUG-0018 | [Untracked files skip the whitespace gate](BUG-0018-untracked-files-skip-whitespace-check.md) | moderate | in-progress | Quality whitespace scope | 2026-12-15 |
+| BUG-0003 | [Commit hooks publish unreviewed task changes](BUG-0003-unreviewed-commit-hook-publication.md) | high | resolved | Ralph publication | 2026-12-15 |
+| BUG-0004 | [Distinct failures prematurely stop the queue](BUG-0004-distinct-failures-stop-task-queue.md) | moderate | resolved | Ralph blocker tracking | 2026-12-15 |
+| BUG-0005 | [Stale commit survives revalidation](BUG-0005-stale-commit-after-revalidation.md) | high | resolved | Ralph publication recovery | 2026-12-15 |
+| BUG-0006 | [Interrupted style repair loses remaining attempts](BUG-0006-interrupted-style-attempt-eligibility.md) | moderate | resolved | Ralph attempt recovery | 2026-12-15 |
+| BUG-0007 | [Formal review prose is parsed as schema JSON](BUG-0007-review-prose-schema-assumption.md) | high | resolved | Ralph Codex adapter | 2026-12-15 |
+| BUG-0008 | [Earlier task clarifications enter fresh prompts](BUG-0008-cross-task-clarification-context.md) | moderate | resolved | Ralph task context | 2026-12-15 |
+| BUG-0009 | [Controller termination leaves a worker alive](BUG-0009-controller-termination-leaves-worker.md) | high | resolved | Ralph interruption | 2026-12-15 |
+| BUG-0010 | [Commit hook switches the published branch](BUG-0010-hook-branch-switch-publishes-wrong-ref.md) | high | resolved | Ralph publication refs | 2026-12-15 |
+| BUG-0011 | [PR-description write failure blocks recovery](BUG-0011-description-write-prevents-recovery.md) | moderate | resolved | Ralph handoff persistence | 2026-12-15 |
+| BUG-0012 | [Disclosed limitations block a clean review](BUG-0012-disclosed-limitations-block-clean-review.md) | moderate | resolved | Ralph review assessment | 2026-12-15 |
+| BUG-0013 | [Verification retry spends implementation budget](BUG-0013-verification-retry-consumes-implementation.md) | moderate | resolved | Ralph phase recovery | 2026-12-15 |
+| BUG-0014 | [Review findings omit blocker identities](BUG-0014-incomplete-review-blocker-mapping.md) | moderate | resolved | Ralph response validation | 2026-12-15 |
+| BUG-0015 | [Quality infrastructure failures authorize repair](BUG-0015-quality-infrastructure-authorizes-repair.md) | moderate | resolved | Ralph failure classification | 2026-12-15 |
+| BUG-0016 | [Source failures stop as infrastructure errors](BUG-0016-source-failures-stop-as-infrastructure.md) | moderate | resolved | Ralph failure classification | 2026-12-15 |
+| BUG-0017 | [Final review omits current-task clarifications](BUG-0017-final-review-omits-task-clarifications.md) | moderate | resolved | Ralph review context | 2026-12-15 |
+| BUG-0018 | [Untracked files skip the whitespace gate](BUG-0018-untracked-files-skip-whitespace-check.md) | moderate | resolved | Quality whitespace scope | 2026-12-15 |
 
 The collection includes resolved library defects and runner defects reproduced
 during development of new tooling. It is not an exhaustive audit of every

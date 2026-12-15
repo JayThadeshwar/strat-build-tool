@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0014 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -70,15 +70,17 @@ checks; reject incomplete or ambiguous mappings without changing findings.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression test: The two parameterized cases named above.
 - Checks performed: Focused command produced **2 failed in 0.07s** before the
-  fix; the complete process suite then produced **14 passed in 0.57s**. Final
-  gates pending.
+  fix; the complete process suite then produced **14 passed in 0.57s**.
+  Final verification passed; see the record below.
 - Remaining limitations: Complete mapping does not prove model-supplied IDs
   identify equivalent root causes across every review.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -86,3 +88,5 @@ checks; reject incomplete or ambiguous mappings without changing findings.
   complete-mapping validation and regression work started.
 - 2026-12-15: Required one unique ID per finding; failing validator regressions
   and the full process suite passed after the fix.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

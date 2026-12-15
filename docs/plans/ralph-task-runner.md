@@ -81,8 +81,41 @@ boundary against arbitrary hostile repository code or an unattended service.
 
 ## Status
 
-Implementation is complete; final workflow gates and independent review are in
-progress. [BUG-0003](../bugs/BUG-0003-unreviewed-commit-hook-publication.md)
-records a publication defect found and fixed during implementation, including
-the failing/passing regression. The parent implementation task owns final gate
-evidence and publication; this plan does not assert those gates have passed.
+Implementation is complete, verified, and committed on `feat-ralph-task-runner`
+at [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
+BUG-0003 through BUG-0018 are resolved on that revision, with their historical
+reproduction and focused regression evidence retained in the reports. The
+branch is not merged or released. The [quality/CI pilot](../tasks/quality-gate-pilot.md)
+remains queued until the runner reaches the default branch.
+
+## Verification
+
+On 2026-12-15, the final implementation tree committed as
+`65ed8d18986731ada4dc3a4226707f52c72acb51` passed:
+
+```sh
+poetry run python -m scripts.quality \
+  --tools-dir /private/tmp/strat-build-lint-hrroxosu \
+  --json-output /private/tmp/strat-build-three-fixes-quality.json
+```
+
+The retained local JSON report records successful Poetry lock, Ruff lint and
+format, pytest (**374 passed**), tracked/untracked Git whitespace, Black, and
+both Pylint checks. Runtime scope contains all 13 non-test Python files in the
+root, `strategies/`, and `scripts/`; full scope contains all 34 Python files,
+including tests. Both use identical options from `scripts/quality.py` and have
+no error/fatal diagnostics. Their unrounded scores are **9.805680119581465**
+(runtime) and **9.731182795698924** (all Python), strictly above 9.5.
+
+Recorded versions: Python 3.11.4, Poetry 2.1.3, Ruff 0.17.7, pytest 8.4.2,
+Black 26.12.0, Pylint 4.2.0, and Astroid 4.4.1. Black uses the existing
+80-column, Python 3.9 compatibility check. This is not a supported-version
+matrix claim.
+
+An independent full-feature review supplied by the user identified the final
+three claims. After reproduction and fixes, a fresh scoped read-only Codex
+review found no actionable defects in those changes. Earlier report sections
+retain their actual review findings and repair evidence. Live model behavior,
+remote publication, and limitations remain bounded by the individual reports;
+passing offline checks does not establish deployment or a hostile-code security
+boundary.

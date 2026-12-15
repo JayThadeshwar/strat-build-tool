@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0018 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -76,18 +76,20 @@ report, under the existing deadline, without staging or changing the index.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The named real-Git test plus clean/binary/ignored-file
   controls and `test_untracked_check_failure_keeps_infrastructure_evidence`.
 - Checks performed: Real Git probe and focused pre-fix run reproduced the
   omission. After the fix, `poetry run pytest -q tests/test_quality.py
   tests/test_quality_git.py tests/test_ralph_infrastructure.py` produced **67
-  passed**. Targeted Ruff lint/format and `git diff --check` passed; final gates
-  pending. Tests compare index bytes before and after validation.
+  passed**. Targeted Ruff lint/format and `git diff --check` passed;
+  final verification passed; see the record below. Tests compare index bytes before and after validation.
 - Remaining limitations: The reproduction does not establish remote publication
   or live reviewer behavior.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -95,3 +97,5 @@ report, under the existing deadline, without staging or changing the index.
   a regression alongside tracked-file controls.
 - 2026-12-15: Added nonmutating checks for untracked additions and verified
   source diagnostics, clean files, exclusions, and unavailable-check failures.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

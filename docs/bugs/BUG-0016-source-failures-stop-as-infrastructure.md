@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0016 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -78,19 +78,21 @@ evidence. Preserve immediate stops for unavailable or invalid execution.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The named real-subprocess tests above and controller cases
   in [test_ralph_infrastructure.py](../../tests/test_ralph_infrastructure.py),
   including `test_source_exit_two_clears_verification_for_implementation_repair`.
 - Checks performed: Pre-fix focused command produced **4 failed, 45
   deselected**. After the fix, `poetry run pytest -q tests/test_quality.py
   tests/test_quality_git.py tests/test_ralph_infrastructure.py` produced **67
-  passed**. Targeted Ruff lint/format and `git diff --check` passed; final gates
-  pending.
+  passed**. Targeted Ruff lint/format and `git diff --check` passed;
+  final verification passed; see the record below.
 - Remaining limitations: Classification depends on check-specific evidence;
   no live model repair or remote publication was attempted by these tests.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -98,3 +100,5 @@ evidence. Preserve immediate stops for unavailable or invalid execution.
   regression tests failed before implementation.
 - 2026-12-15: Check-specific classification passed source-repair and
   infrastructure-stop regressions without changing attempt limits.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

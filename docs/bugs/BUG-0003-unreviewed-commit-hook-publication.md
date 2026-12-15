@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0003 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -102,22 +102,23 @@ paths must continue to use the verified commit.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner implementation; no
-  immutable fix reference yet. Publication compares the actual commit's
-  `HEAD^{tree}` with the reserved `publication_tree`, then compares the current
-  working-tree fingerprint with the verified fingerprint before pushing. The
-  controller also checks fingerprints across validation and review.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
+  Publication compares the actual commit's `HEAD^{tree}` with the reserved
+  `publication_tree`, then compares the current working-tree fingerprint with
+  the verified fingerprint before pushing. The controller also checks
+  fingerprints across validation and review.
 - Regression test: Added at the path/name above and observed failing before
   implementation of the post-commit validation.
 - Checks performed: The exact focused regression command failed as recorded
-  above, then passed after the fix: **1 passed in 0.59s**. Full workflow checks
-  and independent review are pending.
+  above, then passed after the fix: **1 passed in 0.59s**.
+  Final verification passed; see the record below.
 - Remaining limitations: Live model and hosted-remote publication are outside
   this deterministic reproduction. The runner is not a security boundary
   against arbitrary hostile local code.
-- Availability: Development branch `feat-ralph-task-runner`; no merge or release
-  claim. The existing 248-test backtesting baseline is outside this tooling
-  defect and must remain covered by final validation.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -127,3 +128,5 @@ paths must continue to use the verified commit.
 - 2026-12-15: Implemented post-commit verification and observed the same focused
   regression pass. Status remains in-progress until final gates and a fix
   commit reference are recorded.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

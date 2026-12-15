@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0015 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -75,8 +75,7 @@ pytest exit 1 remain repairable within existing limits; gates are unchanged.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The seven infrastructure cases and two repairable controls
   in the file named above.
 - Checks performed: Focused command produced **7 failed, 2 passed in 0.09s**
@@ -84,10 +83,14 @@ pytest exit 1 remain repairable within existing limits; gates are unchanged.
   tests/test_quality.py tests/test_ralph_policy.py -q` produced **55 passed in
   0.08s**. Infrastructure cases preserve the report, stop the queue with style
   eligibility false, and consume exactly one model call/implementation attempt.
-  Targeted Ruff/whitespace checks passed; final gates pending.
+  Targeted Ruff/whitespace checks passed;
+  final verification passed; see the record below.
 - Remaining limitations: Tool failure classification must remain consistent
   with the quality report contract as tools evolve.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -95,3 +98,5 @@ pytest exit 1 remain repairable within existing limits; gates are unchanged.
   treated as source failures; classification fix and regressions started.
 - 2026-12-15: Centralized infrastructure classification and preserved evidence
   before immediate stopping; seven regressions and repairable controls passed.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

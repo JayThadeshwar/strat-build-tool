@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0007 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -101,8 +101,7 @@ and missing/malformed evidence remains a blocker.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression test: Named above; failing/passing results recorded above.
 - Checks performed: Actual original CLI call reproduced prose despite exit 0;
   offline tests verify the split and retained finding. A later actual two-call
@@ -110,13 +109,15 @@ and missing/malformed evidence remains a blocker.
   structured blocker IDs with `approved=false`. They became BUG-0009 through
   BUG-0011; tool execution succeeded and the review correctly blocked completion.
   The development artifact is
-  `/private/tmp/strat-build-ralph-final-review-result.json`. Final gates remain
-  pending after addressing those findings.
+  `/private/tmp/strat-build-ralph-final-review-result.json`.
+  Final verification passed; see the record below.
 - Remaining limitations: The actual two-call result validates this observed
   run, not every model response. The prose-count guard remains format-sensitive
   and does not prove semantic equivalence or future authentication availability.
-- Availability: Uncommitted branch `feat-ralph-task-runner`; no merge/release
-  claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -126,3 +127,5 @@ and missing/malformed evidence remains a blocker.
   assessment; focused regression passed. Final gates/fix reference pending.
 - 2026-12-15: Actual two-call integration retained all three fresh review findings
   and returned structured rejection; their fixes are tracked separately.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

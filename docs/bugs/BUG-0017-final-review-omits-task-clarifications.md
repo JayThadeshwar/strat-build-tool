@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0017 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | moderate |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -69,21 +69,26 @@ earlier task conversation.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; immutable reference
-  pending.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The two named prompt-handoff tests above.
 - Checks performed: Focused pre-fix run produced **2 failed, 1 passed** for the
   intended missing-clarification assertions. After the fix, `poetry run pytest
   tests/test_ralph_context.py tests/test_ralph_process.py -q` produced **17
   passed**. Including `tests/test_ralph_integration.py` and
   `tests/test_ralph_verification.py` produced **27 passed in 10.88s**. Targeted
-  Ruff lint/format and `git diff --check` passed; final gates pending.
+  Ruff lint/format and `git diff --check` passed;
+  final verification passed; see the record below.
 - Remaining limitations: Prompt tests do not establish model behavior or live
   Codex availability.
-- Availability: Uncommitted development branch; no merge/release claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
 - 2026-12-15: Reproduced omission before implementation; scoped fix started.
 - 2026-12-15: Shared the task filter and verified both review handoffs retain
   only current-task clarifications.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

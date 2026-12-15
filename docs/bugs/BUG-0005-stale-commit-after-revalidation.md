@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | ID | BUG-0005 |
-| Status | in-progress |
+| Status | resolved |
 | Severity | high |
 | Discovered | 2026-12-15 |
 | Updated | 2026-12-15 |
@@ -100,18 +100,20 @@ another implementation attempt.
 
 ## Resolution and verification
 
-- Fix reference: Implemented in the uncommitted runner; no immutable fix
-  reference yet.
+- Fix reference: [65ed8d18986731ada4dc3a4226707f52c72acb51](https://github.com/JayThadeshwar/strat-build-tool/commit/65ed8d18986731ada4dc3a4226707f52c72acb51).
 - Regression tests: The two cases named above in `tests/test_ralph_recovery.py`,
   plus `test_interrupted_initial_commit_recovers_base_parent`. Follow-up
   interruption is parameterized for both before and after the second commit.
 - Checks performed: Exact focused command above produced **2 failed in 1.53s**
   before the fix. After the fix and expanded interruption coverage, the same
-  command produced **4 passed in 3.24s**. Full gates remain pending.
+  command produced **4 passed in 3.24s**.
+  Final verification passed; see the record below.
 - Remaining limitations: This report does not establish live hosted-remote
   publication behavior or audit every interruption boundary.
-- Availability: Uncommitted work on `feat-ralph-task-runner`; no merge/release
-  claim.
+- Availability: Committed on `feat-ralph-task-runner`; not merged or released.
+- Final verification: [2026-12-15 quality and review record](../plans/ralph-task-runner.md#verification)
+  covers the committed fix, including 374 passing tests and both strict Pylint
+  scopes. Historical reproduction results above remain unchanged.
 
 ## History
 
@@ -120,3 +122,5 @@ another implementation attempt.
 - 2026-12-15: Implemented verified-tree publication and parent-aware recovery;
   recorded the failing regression and four passing recovery cases. Status
   remains in-progress pending final gates and an immutable fix reference.
+- 2026-12-15: Resolved at `65ed8d18986731ada4dc3a4226707f52c72acb51` after
+  final quality gates and independent review; branch remains unmerged.

@@ -151,9 +151,12 @@ Snapshot hashes identify saved data, not a guarantee of unchanged future data.
   establish live model or remote-push success. It prepares a copy-ready PR
   description but does not create or merge PRs. Dependencies wait for verified
   default-branch ancestry; a squash merge requires explicit resolution/evidence.
+  Reports BUG-0003 through BUG-0018 are resolved on the committed task branch;
+  see the [verification record](plans/ralph-task-runner.md#verification). The
+  branch is not merged or released.
   [BUG-0003](bugs/BUG-0003-unreviewed-commit-hook-publication.md) records a
-  publication-gate gap reproduced while developing the runner: a Git commit hook
-  changed the checked tree and the initial implementation pushed it. The report
+  resolved publication-gate gap reproduced while developing the runner: a Git
+  commit hook changed the checked tree and the initial implementation pushed it. The report
   tracks post-commit verification and its regression evidence.
   [BUG-0004](bugs/BUG-0004-distinct-failures-stop-task-queue.md) tracks a premature
   queue stop when different failures in one checker shared a repeat key. The
